@@ -12,6 +12,7 @@ import { IoMdExpand } from 'react-icons/io';
 import { IoShareOutline } from 'react-icons/io5';
 import { setReadingStatsDialogVisible } from '@/components/stats/ReadingStatsDialog';
 import { setVocabularyDialogVisible } from '@/components/vocabulary/VocabularyDialog';
+import { setLocalOcrDialogVisible } from '@/components/ocr/LocalOcrPanel';
 import { TbArrowAutofitWidth } from 'react-icons/tb';
 import { TbColumns1, TbColumns2 } from 'react-icons/tb';
 import { TbCarouselVertical, TbCarouselHorizontal } from 'react-icons/tb';
@@ -537,6 +538,15 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
           label={_('Apply Theme Colors')}
           Icon={applyThemeToPDF ? MdCheck : undefined}
           onClick={() => setApplyThemeToPDF(!applyThemeToPDF)}
+        />
+      )}
+      {bookData.book?.format === 'PDF' && (
+        <MenuItem
+          label={_('Local OCR (Offline)')}
+          onClick={() => {
+            setIsDropdownOpen?.(false);
+            setLocalOcrDialogVisible(true);
+          }}
         />
       )}
 
