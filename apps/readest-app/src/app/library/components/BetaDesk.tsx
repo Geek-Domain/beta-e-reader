@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   PiHeartbeat,
@@ -12,6 +12,11 @@ import type { Book } from '@/types/book';
 import BookCover from '@/components/BookCover';
 import { formatAuthors } from '@/utils/book';
 import { useTranslation } from '@/hooks/useTranslation';
+import {
+  attachPrivateRelockListeners,
+  filterVisibleBooks,
+  loadPrivateCollectionsMeta,
+} from '@/services/privateCollections';
 import './BetaDesk.css';
 
 const Health = dynamic(() => import('@/components/BetaHealth'), { ssr: false });
@@ -38,6 +43,20 @@ export default function BetaDesk({ books, open }: { books: Book[]; open: (book: 
   const _ = useTranslation();
   const [health, setHealth] = useState(false);
   const [pick, setPick] = useState<string>();
+  const [vaultLocked, setVaultLocked] = useState(true);
+  const [privateMeta] = useState(() => loadPrivateCollectionsMeta());
+  const visibleBooks = useMemo(
+    () =>
+      filterVisibleBooks(books, {
+        privateGroupIds: privateMeta.privateGroupIds,
+        locked: vaultLocked,
+      }),
+    [books, privateMeta.privateGroupIds, vaultLocked],
+  );
+  useEffect(() => {
+    if (privateMeta.privateGroupIds.length === 0 || !privateMeta.reLockOnBackground) return;
+    return attachPrivateRelockListeners(() => setVaultLocked(true));
+  }, [privateMeta.privateGroupIds.length, privateMeta.reLockOnBackground]);
   const [small, setSmall] = useState(() => {
     try {
       return localStorage.getItem('beta.compact') === 'yes';
@@ -45,12 +64,12 @@ export default function BetaDesk({ books, open }: { books: Book[]; open: (book: 
       return false;
     }
   });
-  const { current, finished, reading } = useMemo(() => shelfSummary(books), [books]);
-  const book = (pick && books.find((b) => b.hash === pick)) || current || books[0];
+  const { current, finished, reading } = useMemo(() => shelfSummary(visibleBooks), [visibleBooks]);
+  const book = (pick && visibleBooks.find((b) => b.hash === pick)) || current || visibleBooks[0];
   const [page, total] = book?.progress || [0, 0];
   const percent = total > 0 ? Math.min(100, Math.max(0, Math.round((page / total) * 100))) : 0;
   function shuffle() {
-    const others = books.filter((b) => b.hash !== book?.hash);
+    const others = visibleBooks.filter((b) => b.hash !== book?.hash);
     const fresh = others.filter(
       (b) => !b.progress?.[0] && (!b.readingStatus || b.readingStatus === 'unread'),
     );
@@ -128,7 +147,12 @@ export default function BetaDesk({ books, open }: { books: Book[]; open: (book: 
               <span aria-live='polite'>
                 {reading} {_('reading')} · {finished} {_('finished')}
               </span>
-              {books.length > 1 && (
+              {privateMeta.privateGroupIds.length > 0 && (
+                <button type='button' onClick={() => setVaultLocked((v) => !v)}>
+                  {vaultLocked ? _('Unlock private') : _('Lock private')}
+                </button>
+              )}
+              {visibleBooks.length > 1 && (
                 <button
                   type='button'
                   onClick={pick && current ? () => setPick(undefined) : shuffle}

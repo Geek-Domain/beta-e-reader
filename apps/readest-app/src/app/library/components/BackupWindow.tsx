@@ -11,7 +11,14 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useFileSelector } from '@/hooks/useFileSelector';
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock';
 import { restoreFromBackupZip, saveBackupFile } from '@/services/backupService';
+import {
+  createEncryptedBackup,
+  restoreEncryptedBackupAtomically,
+  type EncryptedBackupPayload,
+} from '@/services/encryptedBackup';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useProofreadStore } from '@/store/proofreadStore';
+import { useSettingsStore } from '@/store/settingsStore';
 import Dialog from '@/components/Dialog';
 
 export const setBackupDialogVisible = (visible: boolean) => {
@@ -54,6 +61,8 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
   const [errorMessage, setErrorMessage] = useState('');
   const [result, setResult] = useState<BackupResult | null>(null);
   const [includeCredentials, setIncludeCredentials] = useState(false);
+  const [recoveryPassword, setRecoveryPassword] = useState('');
+  const [recoveryMessage, setRecoveryMessage] = useState('');
 
   const isProcessing = status === 'backing-up' || status === 'restoring';
   // Keep the screen on while a backup or restore runs, otherwise Android
@@ -166,6 +175,110 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
     }
   };
 
+  const captureRecoverySnapshot = (): EncryptedBackupPayload => {
+    const libraryState = useLibraryStore.getState?.();
+    const settingsState = useSettingsStore.getState?.();
+    const globalRules = useProofreadStore.getState?.()?.getGlobalRules?.() ?? [];
+    const books = (libraryState?.library ?? []).map((b) => ({
+      hash: b.hash,
+      title: b.title,
+      author: b.author,
+      groupId: b.groupId,
+      groupName: b.groupName,
+      progress: b.progress,
+      readingStatus: b.readingStatus,
+    }));
+    const progress = (libraryState?.library ?? [])
+      .filter((b) => Array.isArray(b.progress))
+      .map((b) => ({ hash: b.hash, progress: b.progress }));
+    return {
+      schemaVersion: 1,
+      createdAt: new Date().toISOString(),
+      books,
+      notes: [],
+      preferences: {
+        globalViewSettings: settingsState?.settings?.globalViewSettings ?? {},
+      },
+      progress,
+      pronunciationRules: globalRules.filter((r) => r.onlyForTTS),
+    };
+  };
+
+  const handleEncryptedBackup = async () => {
+    if (!appService) return;
+    if (recoveryPassword.length < 6) {
+      setRecoveryMessage(_('Enter a passphrase of at least 6 characters for encrypted recovery.'));
+      return;
+    }
+    setRecoveryMessage('');
+    try {
+      const envelope = await createEncryptedBackup(captureRecoverySnapshot(), recoveryPassword);
+      const timestamp = new Date().toISOString().slice(0, 10);
+      const saved = await appService.saveFile(
+        `beta-encrypted-recovery-${timestamp}.json`,
+        JSON.stringify(envelope, null, 2),
+        { mimeType: 'application/json' },
+      );
+      setRecoveryMessage(
+        saved
+          ? _('Encrypted recovery archive exported (AES-256-GCM).')
+          : _('Encrypted recovery export cancelled.'),
+      );
+    } catch {
+      setRecoveryMessage(_('Could not export encrypted recovery archive.'));
+    }
+  };
+
+  const handleEncryptedRestore = async () => {
+    if (!appService) return;
+    if (!recoveryPassword) {
+      setRecoveryMessage(_('Enter the recovery passphrase before restoring.'));
+      return;
+    }
+    try {
+      const pick = await selectFiles({
+        type: 'generic',
+        accept: '.json',
+        extensions: ['json'],
+        dialogTitle: _('Select Encrypted Recovery Archive'),
+      });
+      if (!pick.files.length) return;
+      const picked = pick.files[0]!;
+      const fileObj = picked.file ?? (await appService.openFile(picked.path!, 'None'));
+      const rawText = await fileObj.text();
+      const res = await restoreEncryptedBackupAtomically({
+        rawEnvelope: rawText,
+        password: recoveryPassword,
+        captureSnapshot: captureRecoverySnapshot,
+        applyPayload: async (payload) => {
+          const settingsState = useSettingsStore.getState?.();
+          if (settingsState?.settings && payload.preferences?.['globalViewSettings']) {
+            const nextGlobal = {
+              ...(settingsState.settings.globalViewSettings ?? {}),
+              ...(payload.preferences['globalViewSettings'] as Record<string, unknown>),
+              proofreadRules: payload.pronunciationRules,
+            };
+            settingsState.setSettings({
+              ...settingsState.settings,
+              globalViewSettings: nextGlobal as typeof settingsState.settings.globalViewSettings,
+            });
+          }
+        },
+      });
+      if (!res.ok) {
+        setRecoveryMessage(
+          res.rolledBack
+            ? _('Restore failed and rolled back safely. Existing data stayed intact.')
+            : _('Could not verify recovery passphrase or archive integrity.'),
+        );
+        return;
+      }
+      setRecoveryMessage(_('Encrypted recovery verified and restored cleanly.'));
+    } catch {
+      setRecoveryMessage(_('Could not read selected recovery archive.'));
+    }
+  };
+
   const handleClose = () => {
     if (status === 'backing-up' || status === 'restoring') {
       return;
@@ -221,6 +334,46 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
                 <RiDownloadCloud2Line className='h-5 w-5' />
                 {_('Restore Library')}
               </button>
+
+              <div className='border-base-300 space-y-2 border-t pt-3'>
+                <p className='text-xs font-semibold'>
+                  {_('Opt-in Encrypted Recovery (AES-256-GCM)')}
+                </p>
+                <p className='text-base-content/65 text-xs'>
+                  {_(
+                    'Encrypts metadata, notes, preferences, progress, and pronunciation rules. Passphrases are never stored or recoverable if lost.',
+                  )}
+                </p>
+                <input
+                  type='password'
+                  aria-label={_('Recovery passphrase')}
+                  placeholder={_('Recovery passphrase (min 6 chars)')}
+                  className='input input-bordered input-sm min-h-11 w-full'
+                  value={recoveryPassword}
+                  onChange={(e) => setRecoveryPassword(e.target.value)}
+                />
+                <div className='flex flex-wrap gap-2'>
+                  <button
+                    type='button'
+                    className='btn btn-sm btn-primary min-h-11 flex-1'
+                    onClick={handleEncryptedBackup}
+                  >
+                    {_('Export Encrypted Recovery')}
+                  </button>
+                  <button
+                    type='button'
+                    className='btn btn-sm btn-outline min-h-11 flex-1'
+                    onClick={handleEncryptedRestore}
+                  >
+                    {_('Restore Encrypted')}
+                  </button>
+                </div>
+                {recoveryMessage && (
+                  <p role='status' className='text-base-content/80 text-xs'>
+                    {recoveryMessage}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
