@@ -13,6 +13,7 @@ import { IoShareOutline } from 'react-icons/io5';
 import { setReadingStatsDialogVisible } from '@/components/stats/ReadingStatsDialog';
 import { setVocabularyDialogVisible } from '@/components/vocabulary/VocabularyDialog';
 import { setLocalOcrDialogVisible } from '@/components/ocr/LocalOcrPanel';
+import { setStudyToolsDialogVisible } from '@/components/study/StudyToolsPanel';
 import { TbArrowAutofitWidth } from 'react-icons/tb';
 import { TbColumns1, TbColumns2 } from 'react-icons/tb';
 import { TbCarouselVertical, TbCarouselHorizontal } from 'react-icons/tb';
@@ -631,6 +632,13 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
       />
       <MenuItem label={_('Reading Statistics')} Icon={PiChartBar} onClick={openReadingStats} />
       <MenuItem label={_('Vocabulary')} Icon={PiCardsThree} onClick={openVocabulary} />
+      <MenuItem
+        label={_('Study Tools (Local)')}
+        onClick={() => {
+          setIsDropdownOpen?.(false);
+          setStudyToolsDialogVisible(true);
+        }}
+      />
       <MenuItem label={_('Settings')} Icon={PiGear} onClick={openSettingsDialog} />
       <hr aria-hidden='true' className='border-base-300 my-1' />
 

@@ -177,6 +177,12 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
           bookHash={ids?.split(',')[0]?.split('-')[0] ?? 'local-book'}
           pageIndex={0}
         />
+        <StudyToolsDialog
+          bookHash={ids?.split(',')[0]?.split('-')[0] ?? 'local-book'}
+          sections={[]}
+          vocabEntries={[]}
+          currentSectionIndex={0}
+        />
         <ProofreadRulesManager />
         <Toast />
       </Suspense>
