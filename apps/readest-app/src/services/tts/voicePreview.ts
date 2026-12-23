@@ -1,4 +1,4 @@
-import { normalizeForSpeech } from './speechNormalizer';
+import { preparePreviewText, type TTSPronunciationRule } from './speechNormalizer';
 import { isBuildingHub } from '@/services/buildingHub';
 import { EdgeSpeechTTS } from '@/libs/edgeTTS';
 import { isTauriAppPlatform } from '@/services/environment';
@@ -152,8 +152,10 @@ const sleepWithAbort = (ms: number, signal: AbortSignal) =>
 // fall back to the proxy route, as reading does (EdgeTTSClient.init).
 // Retry transient Edge wss failures (e.g. intermittent HTTP 429 rate limits)
 // up to EDGE_PREVIEW_MAX_ATTEMPTS times before surfacing an error.
+export { preparePreviewText };
+
 const synthesizeEdge = async ({ voiceId, lang, text }: VoicePreview, signal: AbortSignal) => {
-  const payload = { lang, text: normalizeForSpeech(text, lang), voice: voiceId, rate: 1, pitch: 1 };
+  const payload = { lang, text, voice: voiceId, rate: 1, pitch: 1 };
   let lastError: unknown;
   for (let attempt = 1; attempt <= EDGE_PREVIEW_MAX_ATTEMPTS; attempt++) {
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -223,26 +225,34 @@ export const playVoicePreview = async (
   {
     onStart = () => {},
     customServices = () => [],
-  }: { onStart?: () => void; customServices?: () => CustomTTSService[] } = {},
+    pronunciationRules = [],
+  }: {
+    onStart?: () => void;
+    customServices?: () => CustomTTSService[];
+    pronunciationRules?: TTSPronunciationRule[];
+  } = {},
 ): Promise<void> => {
   const { engine, voiceId, lang, text } = preview;
+  const spokenText = preparePreviewText(text, lang, pronunciationRules);
+  const normalizedPreview = { ...preview, text: spokenText };
   const rate = getPlayerRate();
   if (engine === WEB_SPEECH_ENGINE) {
     onStart();
-    return speakWebSpeech(preview, rate, signal);
+    return speakWebSpeech(normalizedPreview, rate, signal);
   }
   if (engine === NATIVE_TTS_ENGINE) {
     onStart();
-    return getNativeClient().preview(voiceId, text, lang, rate, signal);
+    return getNativeClient().preview(voiceId, spokenText, lang, rate, signal);
   }
   let data: ArrayBuffer;
   if (engine === EDGE_TTS_ENGINE) {
-    data = await synthesizeEdge(preview, signal);
+    data = await synthesizeEdge(normalizedPreview, signal);
   } else if (engine === READEST_TTS_ENGINE) {
-    data = await fetchReadestVoicePreview({ text, voice: voiceId, lang }, signal);
+    data = await fetchReadestVoicePreview({ text: spokenText, voice: voiceId, lang }, signal);
   } else if (engine === CUSTOM_TTS_PROVIDER_ID) {
     const provider = new UserSpeechProvider(customServices, async () => true);
-    data = (await provider.synthesize({ lang, text, voice: voiceId, pitch: 1 }, signal)).audio;
+    data = (await provider.synthesize({ lang, text: spokenText, voice: voiceId, pitch: 1 }, signal))
+      .audio;
   } else {
     throw new Error(`No preview for ${engine}`);
   }

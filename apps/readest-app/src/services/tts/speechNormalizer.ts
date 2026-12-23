@@ -1,6 +1,105 @@
+/**
+ * Returns true if the BCP-47 language tag is English or unspecified.
+ */
 const isEnglish = (lang: string) => !lang || /^(?:en|eng|und)(?:[-_]|$)/i.test(lang);
 const saintName =
   /^(?:Petersburg|Louis|Paul|John|George|Mary|James|Peter|Thomas|Andrew|Francis|Patrick|Joseph|Martin|Augustine|Helena|Lucia|Vincent|Charles|Michael|Anne|David|Bernard|Lawrence|Anthony|Mark|Matthew|Luke|Nicholas|Catherine|Clair|Denis|Peters|Albans|Ives|Kitts|Moritz|Petersburgh)\b/i;
+
+export interface TTSPronunciationRule {
+  id: string;
+  scope: 'selection' | 'book' | 'library';
+  pattern: string;
+  replacement: string;
+  enabled: boolean;
+  isRegex?: boolean;
+  order?: number;
+  wholeWord?: boolean;
+  caseSensitive?: boolean;
+  onlyForTTS?: boolean;
+  lang?: string;
+}
+
+export interface PronunciationConflict {
+  key: string;
+  rules: TTSPronunciationRule[];
+}
+
+export function ruleAppliesToLanguage(ruleLang: string | undefined, activeLang: string): boolean {
+  const cleanRule = ruleLang?.trim().toLowerCase();
+  if (!cleanRule || cleanRule === 'all' || cleanRule === '*') return true;
+  const cleanActive = activeLang.trim().toLowerCase();
+  if (!cleanActive) return false;
+  return cleanActive === cleanRule || cleanActive.startsWith(`${cleanRule}-`);
+}
+
+function escapeRegExp(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function applyTTSPronunciationRules(
+  text: string,
+  rules: TTSPronunciationRule[],
+  language = '',
+): string {
+  if (!text || rules.length === 0) return text;
+  const scopeRank = (scope: TTSPronunciationRule['scope']) =>
+    scope === 'selection' ? 0 : scope === 'book' ? 1 : 2;
+  const active = rules
+    .filter(
+      (r) =>
+        r.enabled &&
+        r.onlyForTTS &&
+        r.pattern.trim().length > 0 &&
+        ruleAppliesToLanguage(r.lang, language),
+    )
+    .sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope) || (a.order ?? 0) - (b.order ?? 0));
+
+  let out = text;
+  for (const rule of active) {
+    try {
+      const flags = rule.caseSensitive === false ? 'gi' : 'g';
+      const source = rule.isRegex ? rule.pattern : escapeRegExp(rule.pattern);
+      const bounded = rule.wholeWord && !rule.isRegex ? `\\b(?:${source})\\b` : source;
+      out = out.replace(new RegExp(bounded, flags), rule.replacement);
+    } catch {
+      // Ignore malformed user regexes so playback and preview stay resilient.
+    }
+  }
+  return out;
+}
+
+export function preparePreviewText(
+  text: string,
+  lang: string,
+  rules: TTSPronunciationRule[] = [],
+): string {
+  const normalized = normalizeForSpeech(text, lang);
+  return rules.length > 0 ? applyTTSPronunciationRules(normalized, rules, lang) : normalized;
+}
+
+export function detectPronunciationConflicts(
+  rules: TTSPronunciationRule[],
+): PronunciationConflict[] {
+  const groups = new Map<string, TTSPronunciationRule[]>();
+  for (const rule of rules) {
+    if (!rule.enabled || !rule.onlyForTTS || !rule.pattern.trim()) continue;
+    const normPattern =
+      rule.caseSensitive === false ? rule.pattern.trim().toLowerCase() : rule.pattern.trim();
+    const normLang = rule.lang?.trim().toLowerCase() || '*';
+    const key = `${normPattern}::${normLang}`;
+    const bucket = groups.get(key) ?? [];
+    bucket.push(rule);
+    groups.set(key, bucket);
+  }
+  const conflicts: PronunciationConflict[] = [];
+  for (const [key, group] of groups.entries()) {
+    const distinctReplacements = new Set(group.map((r) => r.replacement));
+    if (group.length > 1 && distinctReplacements.size > 1) {
+      conflicts.push({ key, rules: group });
+    }
+  }
+  return conflicts;
+}
 
 function spokenProse(text: string, lang: string, following = '') {
   const prose = text.replace(
@@ -104,15 +203,23 @@ export function normalizeForSpeech(text: string, language = ''): string {
   // 0. Strip bare website URLs so engines do not spell them out character-by-character.
   out = out.replace(/\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi, ' ');
 
+  if (!isEnglish(language)) {
+    return out
+      .replace(/\s+(?:—|–|--)\s+/g, ', ')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+  }
+
   // 1. Decade ranges: 1980s-1990s -> 1980s to 1990s
   out = out.replace(/\b((?:1\d|20)\d0s)\s*[-–—]\s*((?:1\d|20)\d0s)\b/g, '$1 to $2');
 
   // 2. Full 4-digit year ranges: 2000-2007, 2000–2007, 2000—2007 -> 2000 to 2007
-  out = out.replace(/\b((?:1\d|20)\d{2})\s*[-–—]\s*((?:1\d|20)\d{2})\b/g, '$1 to $2');
+  // Avoid rewriting ISO-8601 dates like 2024-03-15.
+  out = out.replace(/\b((?:1\d|20)\d{2})\s*[-–—]\s*((?:1\d|20)\d{2})(?![-–—]\d)\b/g, '$1 to $2');
 
   // 3. Abbreviated year ranges: 1999-04, 2001-07 -> 1999 to 2004, 2001 to 2007
   out = out.replace(
-    /\b((?:1\d|20)\d{2})\s*[-–—]\s*(\d{2})\b/g,
+    /\b((?:1\d|20)\d{2})\s*[-–—]\s*(\d{2})(?![-–—]\d)\b/g,
     (_, y1: string, y2: string) => `${y1} to ${expandShortYear(y1, y2)}`,
   );
 
@@ -201,9 +308,9 @@ export function normalizeForSpeech(text: string, language = ''): string {
     (_, label: string, a: string, b: string) => `${label} ${a} to ${b}`,
   );
 
-  // 10. General positive numeric ranges (avoid equations like "x = 5 - 3" or negatives)
+  // 10. General positive numeric ranges (avoid equations like "x = 5 - 3", negatives, or ISO dates)
   out = out.replace(
-    /(^|[\s([;:])(\d[\d,.]*)\s*[-–—]\s*(\d[\d,.]*)\b/g,
+    /(^|[\s([;:])(\d[\d,.]*)\s*[-–—]\s*(\d[\d,.]*)(?![-–—]\d)\b/g,
     (full, lead: string, a: string, b: string, offset: number, source: string) => {
       const before = source.slice(Math.max(0, offset - 3), offset);
       if (/[=+*/×÷<>]/.test(before) || lead === '') {

@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { normalizeForSpeech, normalizeSSMLForSpeech } from '@/services/tts/speechNormalizer';
+import {
+  applyTTSPronunciationRules,
+  detectPronunciationConflicts,
+  normalizeForSpeech,
+  normalizeSSMLForSpeech,
+  preparePreviewText,
+} from '@/services/tts/speechNormalizer';
 
 describe('speechNormalizer', () => {
   it('converts year, decade, time, and calendar ranges cleanly', () => {
@@ -94,4 +100,68 @@ it('drops Unicode note markers while preserving simple powers and units', () => 
   expect(normalizeForSpeech('Builders¹ paid.² Keep x² and cm³.')).toBe(
     'Builders paid. Keep x² and cm³.',
   );
+});
+
+describe('ISO dates, non-English fidelity, and TTS pronunciation rules', () => {
+  it('preserves ISO-8601 dates, negative temperatures, units, and French prose without English rewrites', () => {
+    expect(
+      normalizeForSpeech('Report dated 2024-03-15 recorded 5-10 kg at -5°C and 10^2 m².'),
+    ).toBe('Report dated 2024-03-15 recorded 5 to 10 kg at -5°C and 10^2 m².');
+    expect(normalizeForSpeech('Entre 2000-2007 à St. Petersburg et pp. 12-18.', 'fr-FR')).toBe(
+      'Entre 2000-2007 à St. Petersburg et pp. 12-18.',
+    );
+  });
+
+  it('applies onlyForTTS pronunciation rules with scope, language, whole-word, and preview parity', () => {
+    const rules = [
+      {
+        id: 'lib-1',
+        scope: 'library' as const,
+        pattern: 'live',
+        replacement: 'lyve',
+        enabled: true,
+        wholeWord: true,
+        caseSensitive: false,
+        onlyForTTS: true,
+        order: 2,
+      },
+      {
+        id: 'book-1',
+        scope: 'book' as const,
+        pattern: 'SQL',
+        replacement: 'sequel',
+        enabled: true,
+        wholeWord: true,
+        caseSensitive: true,
+        onlyForTTS: true,
+        lang: 'en',
+        order: 1,
+      },
+      {
+        id: 'disabled-1',
+        scope: 'library' as const,
+        pattern: 'olive',
+        replacement: 'bad',
+        enabled: false,
+        onlyForTTS: true,
+      },
+    ];
+    expect(preparePreviewText('Live SQL olive oil in 2000-2007.', 'en-US', rules)).toBe(
+      'lyve sequel olive oil in 2000 to 2007.',
+    );
+    expect(applyTTSPronunciationRules('SQL in French', rules, 'fr-FR')).toBe('SQL in French');
+    const conflicts = detectPronunciationConflicts([
+      ...rules,
+      {
+        id: 'dup-1',
+        scope: 'library',
+        pattern: 'SQL',
+        replacement: 'S Q L',
+        enabled: true,
+        onlyForTTS: true,
+        lang: 'en',
+      },
+    ]);
+    expect(conflicts).toHaveLength(1);
+  });
 });

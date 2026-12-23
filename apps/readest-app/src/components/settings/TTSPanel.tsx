@@ -35,6 +35,7 @@ import {
 } from './primitives';
 import CustomTTSServices from './CustomTTSServices';
 import TTSVoicesPage from './TTSVoicesPage';
+import PronunciationRulesPanel from '../tts/PronunciationRulesPanel';
 import TTSHighlightStyleEditor, { TTSHighlightStyle } from './theme/TTSHighlightStyleEditor';
 
 const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }) => {
@@ -46,6 +47,7 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
   const [showCustomServices, setShowCustomServices] = useState(false);
   const [showVoiceStudio, setShowVoiceStudio] = useState(false);
   const [showVoices, setShowVoices] = useState(false);
+  const [showPronunciationRules, setShowPronunciationRules] = useState(false);
   const [voiceLibrary, setVoiceLibrary] = useState<VoiceLibrary | null>(null);
   const [defaultVoiceName, setDefaultVoiceName] = useState<string | null>(null);
   const { getBookData } = useBookDataStore();
@@ -274,6 +276,16 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
     );
   }
 
+  if (showPronunciationRules) {
+    return (
+      <PronunciationRulesPanel
+        bookKey={bookKey}
+        defaultLang={voiceLang}
+        onBack={() => setShowPronunciationRules(false)}
+      />
+    );
+  }
+
   return (
     <div className='my-4 w-full space-y-6'>
       <BoxedList title={_('Voices')} cardClassName='overflow-hidden'>
@@ -299,6 +311,12 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
           status={`${getVoiceLanguageName(voiceLang)} · ${defaultVoiceName ?? _('Automatic')}`}
           onClick={() => setShowVoices(true)}
           data-setting-id='settings.tts.voices'
+        />
+        <NavigationRow
+          title={_('Pronunciation Dictionary')}
+          status={_('Custom spoken overrides, whole-word rules & live preview')}
+          onClick={() => setShowPronunciationRules(true)}
+          data-setting-id='settings.tts.pronunciation'
         />
         <NavigationRow
           title={_('Custom TTS Services')}

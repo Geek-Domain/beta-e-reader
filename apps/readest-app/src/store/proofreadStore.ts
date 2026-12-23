@@ -20,6 +20,7 @@ export interface CreateProofreadRuleOptions {
   order?: number;
   wholeWord?: boolean;
   onlyForTTS?: boolean;
+  lang?: string;
 }
 
 interface ProofreadStoreState {
@@ -72,6 +73,7 @@ function createProofreadRule(opts: CreateProofreadRuleOptions): ProofreadRule {
     order: opts.order ?? 1000,
     wholeWord: opts.wholeWord ?? true,
     onlyForTTS: opts.onlyForTTS ?? false,
+    ...(opts.lang?.trim() ? { lang: opts.lang.trim() } : {}),
     updatedAt: Date.now(),
   };
   return ensureRuleId(rule);

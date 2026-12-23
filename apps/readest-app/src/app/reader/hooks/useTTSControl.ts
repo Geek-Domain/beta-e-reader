@@ -813,6 +813,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       ssml = await proofreadTransformer.transform(transformCtx, {
         docType: 'text/xml',
         onlyForTTS: true,
+        language: getTTSTargetLang() || ttsLang,
       });
       return ssml;
     },

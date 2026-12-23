@@ -61,10 +61,12 @@ describe('gapAfterSentence', () => {
   });
 });
 
-test('distinguishes prose, subheadings and disabled pauses', () => {
+test('distinguishes prose, subheadings and disabled pauses without double pauses', () => {
   expect(edgeBlockGap(0.3, false)).toBeCloseTo(0.45);
   expect(edgeBlockGap(0.3, true)).toBeCloseTo(0.9);
+  expect(edgeBlockGap(scaleGapForRate(0.3, 1.5), true)).toBeCloseTo(0.72);
   expect(edgeBlockGap(0, true)).toBe(0);
+  expect(edgeBlockGap(0, false)).toBe(0);
   expect(isHeadingBlock('<speak data-heading="true">Title</speak>')).toBe(true);
   expect(isHeadingBlock('<speak>data-heading="true"</speak>')).toBe(false);
 });

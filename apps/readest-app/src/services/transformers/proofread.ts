@@ -233,15 +233,21 @@ function getTextNodes(doc: Document): Text[] {
   return textNodes;
 }
 
+import { ruleAppliesToLanguage } from '@/services/tts/speechNormalizer';
+
 export const proofreadTransformer: Transformer = {
   name: 'proofread',
 
   transform: async (ctx, options) => {
-    const { docType = 'text/html', onlyForTTS = false } =
-      (options as {
-        docType?: DOMParserSupportedType;
-        onlyForTTS?: boolean;
-      }) || {};
+    const {
+      docType = 'text/html',
+      onlyForTTS = false,
+      language = '',
+    } = (options as {
+      docType?: DOMParserSupportedType;
+      onlyForTTS?: boolean;
+      language?: string;
+    }) || {};
     const globalRules = useSettingsStore.getState().settings?.globalViewSettings?.proofreadRules;
     const bookRules = ctx.viewSettings.proofreadRules;
     const merged = [...(globalRules ?? []), ...(bookRules ?? [])].sort(
@@ -252,6 +258,7 @@ export const proofreadTransformer: Transformer = {
     const processed = merged
       .filter((r) => r.enabled && !r.deletedAt && r.pattern.trim())
       .filter((r) => (onlyForTTS ? r.onlyForTTS : !r.onlyForTTS))
+      .filter((r) => !onlyForTTS || !r.lang || !language || ruleAppliesToLanguage(r.lang, language))
       .map((r) => ({
         ...r,
         normalizedPattern: normalizePattern(r.pattern, r.isRegex, r.caseSensitive !== false),
