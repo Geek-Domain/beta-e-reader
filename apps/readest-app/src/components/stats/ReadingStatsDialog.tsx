@@ -7,6 +7,13 @@ import { StatisticsDb } from '@/services/statistics/statisticsDb';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { getDailySeconds, getStreaks, toDateKey } from '@/services/statistics/readingStats';
 import { BoxedList, SettingsRow } from '@/components/settings/primitives';
+import {
+  computeGoalProgress,
+  evaluateReminderState,
+  loadReadingGoalConfig,
+  saveReadingGoalConfig,
+  type ReadingGoalConfig,
+} from '@/services/readingGoals';
 import { formatDuration } from '@/utils/duration';
 import { getLocale } from '@/utils/misc';
 import ReadingTimeChart from './ReadingTimeChart';
@@ -33,6 +40,11 @@ const ReadingStatsContent: React.FC = () => {
   const { user } = useAuth();
   const [stats, setStats] = useState<ReadingStats | null>(null);
   const [failed, setFailed] = useState(false);
+  const [goalConfig, setGoalConfig] = useState<ReadingGoalConfig>(() => loadReadingGoalConfig());
+
+  const updateGoalConfig = (patch: Partial<ReadingGoalConfig>) => {
+    setGoalConfig((prev) => saveReadingGoalConfig({ ...prev, ...patch }));
+  };
 
   useEffect(() => {
     if (!appService) return;
@@ -82,11 +94,89 @@ const ReadingStatsContent: React.FC = () => {
 
   const { daily, totals } = stats;
   const streaks = getStreaks(daily);
+  const goalProgress = computeGoalProgress(daily, goalConfig);
+  const reminderState = evaluateReminderState(new Date(), goalConfig, goalProgress.dailyMet);
   const time = (seconds: number) => formatDuration(Math.floor(seconds / 60), _);
   const days = (count: number) => _('{{count}} days', { count });
 
   return (
     <div className='flex flex-col gap-6 pb-6'>
+      <BoxedList title={_('Reading Goals')} innerClassName='space-y-3 p-4'>
+        <div className='grid grid-cols-2 gap-3 text-xs'>
+          <label className='flex flex-col gap-1'>
+            <span>{_('Daily target (min)')}</span>
+            <input
+              type='number'
+              min={5}
+              max={720}
+              className='input input-bordered input-sm min-h-11 w-full'
+              value={goalConfig.dailyMinutes}
+              onChange={(e) => updateGoalConfig({ dailyMinutes: Number(e.target.value) })}
+            />
+          </label>
+          <label className='flex flex-col gap-1'>
+            <span>{_('Weekly target (min)')}</span>
+            <input
+              type='number'
+              min={15}
+              max={5040}
+              className='input input-bordered input-sm min-h-11 w-full'
+              value={goalConfig.weeklyMinutes}
+              onChange={(e) => updateGoalConfig({ weeklyMinutes: Number(e.target.value) })}
+            />
+          </label>
+        </div>
+        <div className='space-y-1 text-xs'>
+          <div className='flex justify-between'>
+            <span>{_('Daily goal progress')}</span>
+            <span className='tabular-nums'>
+              {`${goalProgress.todayMinutes} / ${goalProgress.dailyTargetMinutes} min (${goalProgress.dailyPercent}%)`}
+            </span>
+          </div>
+          <progress
+            className='progress progress-primary w-full'
+            value={goalProgress.dailyPercent}
+            max={100}
+          />
+          <div className='flex justify-between pt-1'>
+            <span>{_('Weekly goal progress')}</span>
+            <span className='tabular-nums'>
+              {`${goalProgress.weeklyMinutes} / ${goalProgress.weeklyTargetMinutes} min (${goalProgress.weeklyPercent}%)`}
+            </span>
+          </div>
+          <progress
+            className='progress progress-primary w-full'
+            value={goalProgress.weeklyPercent}
+            max={100}
+          />
+        </div>
+        <div className='flex flex-wrap items-center justify-between gap-2 pt-1 text-xs'>
+          <label className='flex min-h-11 cursor-pointer items-center gap-2'>
+            <input
+              type='checkbox'
+              className='toggle toggle-sm'
+              checked={goalConfig.reminderEnabled}
+              onChange={(e) => updateGoalConfig({ reminderEnabled: e.target.checked })}
+            />
+            <span>{_('Daily local reminder')}</span>
+          </label>
+          <input
+            type='time'
+            aria-label={_('Reminder time')}
+            className='input input-bordered input-sm min-h-11'
+            value={goalConfig.reminderTimeHHMM}
+            disabled={!goalConfig.reminderEnabled}
+            onChange={(e) => updateGoalConfig({ reminderTimeHHMM: e.target.value })}
+          />
+        </div>
+        {goalConfig.reminderEnabled && reminderState.blockedReason === 'permission-denied' && (
+          <p role='status' className='text-base-content/70 text-xs'>
+            {_(
+              'Notifications are disabled or unavailable on this device. Reminders stay paused without interrupting reading.',
+            )}
+          </p>
+        )}
+      </BoxedList>
       <BoxedList title={_('Reading Time')} innerClassName='pe-4 py-4'>
         <ReadingTimeChart daily={daily} />
       </BoxedList>

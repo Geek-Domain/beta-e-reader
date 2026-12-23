@@ -92,6 +92,11 @@ export default function BetaDesk({ books, open }: { books: Book[]; open: (book: 
             <span>{_('Health check')}</span>
           </button>
         </div>
+        {!book && (
+          <p role='status' className='text-base-content/75 px-1 pb-2 text-xs'>
+            {_('Your shelf is empty. Import an EPUB or PDF to start reading and listening.')}
+          </p>
+        )}
         {!small && book && (
           <>
             <div className='bd-panel'>

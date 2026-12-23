@@ -162,4 +162,20 @@ describe('ReadingStatsDialog', () => {
     await openDialog();
     expect(await screen.findByText('Failed to load reading statistics')).toBeTruthy();
   });
+
+  it('renders reading goals and shows permission-denied guidance when reminders are enabled without permission', async () => {
+    vi.stubGlobal('Notification', { permission: 'denied' });
+    db.open.mockResolvedValue({
+      getQuarterHourDurations: async () => [],
+      getReadingTotals: async () => ({ seconds: 0, books: 0, pages: 0 }),
+    });
+    await openDialog();
+    expect(await screen.findByText('Reading Goals')).toBeTruthy();
+    const toggle = screen.getByRole('checkbox');
+    fireEvent.click(toggle);
+    expect(
+      await screen.findByText(/Notifications are disabled or unavailable on this device/),
+    ).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
 });
