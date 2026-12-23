@@ -99,6 +99,8 @@ export class TTSDownloader {
         continue;
       }
       if (sentences.length === 0) {
+        await this.#warmer.registerSectionManifest(sectionIndex, []);
+        await this.#warmer.compactCache();
         completed.push(sectionIndex);
         continue;
       }

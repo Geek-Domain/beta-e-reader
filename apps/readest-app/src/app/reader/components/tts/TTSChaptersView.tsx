@@ -13,7 +13,36 @@ interface TTSChaptersViewProps {
   isEink: boolean;
 }
 
-// Podcast-style episode list: every chapter is a row with a download badge.
+const formatDownloadError = (
+  error: string | undefined,
+  _: ReturnType<typeof useTranslation>,
+): string => {
+  if (!error) return _('Download failed');
+  if (error === DAILY_QUOTA_EXCEEDED) return _('Quota Exceeded');
+  if (
+    error === 'KOKORO_ENGLISH_ONLY' ||
+    error === 'PERSONAL_VOICE_ENGLISH_ONLY' ||
+    error === 'SUPERTONIC_ENGLISH_ONLY'
+  ) {
+    return _('This offline voice supports English passages only');
+  }
+  if (error === 'VOICE_MEMORY_LIMIT') {
+    return _('Device memory ran low for this voice; switch to Supertonic or Edge TTS');
+  }
+  if (error === 'PERSONAL_VOICE_UNSUPPORTED_DEVICE' || error === 'VOICE_RUNTIME_UNAVAILABLE') {
+    return _('This voice is not supported on this device');
+  }
+  if (/enospc|storage|disk|space|quota/i.test(error)) {
+    return _('Not enough free storage to finish downloading');
+  }
+  if (/corrupt|checksum|sha|zip|invalid|verify/i.test(error)) {
+    return _('Downloaded voice data is incomplete or corrupted');
+  }
+  if (/offline|network|timeout|websocket|429|fetch/i.test(error)) {
+    return _('Connection interrupted; tap retry when back online');
+  }
+  return _('Download failed: {{reason}}', { reason: error });
+};
 // Downloading a chapter queues it on the persistent per-book download queue
 // (Spotify-style: tapping a queued chapter removes it from the queue, tapping
 // a partial/failed one resumes it); the badge reflects the queue row on top
@@ -122,9 +151,7 @@ const TTSChaptersView: React.FC<TTSChaptersViewProps> = ({
               : item?.status === 'pending'
                 ? _('Waiting…')
                 : item?.status === 'failed'
-                  ? item.error === DAILY_QUOTA_EXCEEDED
-                    ? _('Quota Exceeded')
-                    : _('Download failed')
+                  ? formatDownloadError(item.error, _)
                   : status === 'complete'
                     ? _('Downloaded')
                     : status === 'partial'

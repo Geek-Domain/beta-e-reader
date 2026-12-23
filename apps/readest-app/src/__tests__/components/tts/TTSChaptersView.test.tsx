@@ -152,6 +152,24 @@ describe('TTSChaptersView', () => {
     expect(screen.queryByText('Download failed')).toBeNull();
   });
 
+  test('explains unsupported-language, memory-limit, storage, and corrupt-pack download failures clearly', () => {
+    const items = [
+      { ...makeItem('a', 'failed'), error: 'KOKORO_ENGLISH_ONLY' },
+      { ...makeItem('b', 'failed'), error: 'ENOSPC: no space left on device' },
+      { ...makeItem('c', 'failed'), error: 'checksum sha256 mismatch' },
+    ];
+    render(
+      <TTSChaptersView
+        downloads={makeDownloads(withItems(items))}
+        activeSectionIndex={null}
+        isEink={false}
+      />,
+    );
+    expect(screen.getByText('This offline voice supports English passages only')).toBeTruthy();
+    expect(screen.getByText('Not enough free storage to finish downloading')).toBeTruthy();
+    expect(screen.getByText('Downloaded voice data is incomplete or corrupted')).toBeTruthy();
+  });
+
   test('download all skips when every chapter is complete', () => {
     const downloads = makeDownloads({ statusOf: vi.fn().mockReturnValue('complete') });
     render(<TTSChaptersView downloads={downloads} activeSectionIndex={null} isEink={false} />);
