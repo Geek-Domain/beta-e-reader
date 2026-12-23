@@ -42,6 +42,7 @@ import { useVoicePreview } from '@/hooks/useVoicePreview';
 import { getBookProgress } from '@/store/readerProgressStore';
 import { MULTILINGUAL_LANG } from '@/services/tts/types';
 import { getPagePreviewText, getSampleText } from '@/services/tts/voicePreviewText';
+import { resolveDialogueVoice, resolveVoiceWithFallback } from '@/services/tts/voiceSelection';
 import Dialog from '@/components/Dialog';
 import VoiceList from '@/components/tts/VoiceList';
 import { PageInfo } from '@/types/book';
@@ -341,15 +342,51 @@ const TTSPlayerSheet = ({
     setSelectedVoice(voice);
     const vs = getViewSettings(bookKey)!;
     vs.ttsVoice = voice;
+    saveViewSettings(envConfig, bookKey, 'ttsVoice', voice, false, false);
     // Remember per book whether the reader wants its own narrator or a
     // synthetic voice; ttsVoice alone can't say, since it inherits the global
     // default. Only written for books that offer narration at all.
     if (hasNarrationVoice) {
       vs.ttsUseNarration = voice === MEDIA_OVERLAY_VOICE_ID;
+      saveViewSettings(envConfig, bookKey, 'ttsUseNarration', vs.ttsUseNarration, false, false);
     }
     setViewSettings(bookKey, vs);
     setView('main');
   };
+
+  const handleSelectDialogueVoice = (voiceId: string) => {
+    const vs = getViewSettings(bookKey)!;
+    vs.ttsDialogueVoice = voiceId;
+    saveViewSettings(envConfig, bookKey, 'ttsDialogueVoice', voiceId, false, false);
+    setViewSettings(bookKey, vs);
+  };
+
+  const online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+  const voiceResolution = useMemo(
+    () =>
+      voiceGroups.length > 0
+        ? resolveVoiceWithFallback(viewSettings?.ttsVoice || selectedVoice, voiceGroups, online)
+        : null,
+    [online, selectedVoice, viewSettings?.ttsVoice, voiceGroups],
+  );
+  const dialogueResolution = useMemo(
+    () =>
+      voiceGroups.length > 0 && viewSettings?.ttsDialogueVoice
+        ? resolveDialogueVoice(
+            voiceResolution?.voice?.id ?? selectedVoice,
+            viewSettings.ttsDialogueVoice,
+            voiceGroups,
+            online,
+          )
+        : null,
+    [
+      online,
+      selectedVoice,
+      viewSettings?.ttsDialogueVoice,
+      voiceGroups,
+      voiceResolution?.voice?.id,
+    ],
+  );
 
   const handleSelectTimeout = (value: number) => {
     onSelectTimeout(bookKey, value);
@@ -729,6 +766,21 @@ const TTSPlayerSheet = ({
               </span>
             </button>
           </div>
+          {voiceResolution?.fallbackUsed && voiceResolution.voice && (
+            <p
+              role='status'
+              className='bg-warning/15 text-warning-content w-full rounded-xl px-3 py-2 text-xs'
+            >
+              {_('Preferred voice is unavailable; using fallback')}:{' '}
+              {voiceName(voiceResolution.voice)}
+            </p>
+          )}
+          {dialogueResolution?.usedSingleVoiceFallback && dialogueResolution.voice && (
+            <p role='status' className='bg-base-200 w-full rounded-xl px-3 py-2 text-xs'>
+              {_('Dialogue voice unavailable; continuing with single narrator voice')}:{' '}
+              {voiceName(dialogueResolution.voice)}
+            </p>
+          )}
           {!isNarrating && downloads.supported && downloads.chapters.length > 0 && (
             <button
               type='button'
@@ -804,6 +856,28 @@ const TTSPlayerSheet = ({
             onUpgrade={handleUpgrade}
             preview={voicePreview}
           />
+          {voiceGroups.length > 0 && (
+            <div className='border-base-200 mt-4 border-t pt-3'>
+              <label htmlFor='tts-dialogue-voice' className='mb-1 block text-xs font-medium'>
+                {_('Optional dialogue voice (falls back to narrator if unavailable)')}
+              </label>
+              <select
+                id='tts-dialogue-voice'
+                className='select select-bordered select-sm w-full'
+                value={viewSettings?.ttsDialogueVoice ?? ''}
+                onChange={(e) => handleSelectDialogueVoice(e.target.value)}
+              >
+                <option value=''>{_('Single voice (match narrator)')}</option>
+                {voiceGroups.flatMap((group) =>
+                  group.voices.map((v) => (
+                    <option key={`${group.id}-${v.id}`} value={v.id} disabled={v.disabled}>
+                      {voiceName(v)} ({voiceName(group)})
+                    </option>
+                  )),
+                )}
+              </select>
+            </div>
+          )}
         </div>
       )}
       {view === 'studio' && (

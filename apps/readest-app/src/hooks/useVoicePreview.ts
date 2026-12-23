@@ -37,7 +37,7 @@ export const useVoicePreview = (getText: (voice: TTSVoice) => { text: string; la
 
   useEffect(() => stop, [stop]);
 
-  const toggle = (group: TTSVoicesGroup, voice: TTSVoice) => {
+  const toggle = (group: TTSVoicesGroup, voice: TTSVoice, overrideText?: string) => {
     const key = previewKey(group, voice);
     const wasActive = active?.key === key;
     stop();
@@ -51,7 +51,9 @@ export const useVoicePreview = (getText: (voice: TTSVoice) => { text: string; la
     const controller = new AbortController();
     abortRef.current = controller;
     setActive({ key, status: 'loading' });
-    const { text, lang } = getText(voice);
+    const base = getText(voice);
+    const text = overrideText?.trim() ? overrideText.trim() : base.text;
+    const { lang } = base;
     (async () => {
       try {
         if (await suspendReadingForPreview()) setPausedReading(true);

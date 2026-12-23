@@ -6,6 +6,7 @@ import { BoxedList, SettingLabel } from '@/components/settings/primitives';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { VoicePreviewStatus } from '@/hooks/useVoicePreview';
 import type { TTSVoice, TTSVoicesGroup } from '@/services/tts/types';
+import { getVoiceReadiness } from '@/services/tts/voiceSelection';
 import { canPreviewEngine } from '@/services/tts/voicePreview';
 import { getLanguageName } from '@/utils/lang';
 import { getLocale } from '@/utils/misc';
@@ -34,7 +35,7 @@ interface VoiceListProps {
   // A voice the reader's plan lacks: tapping it leads here instead.
   onUpgrade: () => void;
   preview: {
-    toggle: (group: TTSVoicesGroup, voice: TTSVoice) => void;
+    toggle: (group: TTSVoicesGroup, voice: TTSVoice, overrideText?: string) => void;
     statusOf: (group: TTSVoicesGroup, voice: TTSVoice) => VoicePreviewStatus | null;
   };
 }
@@ -50,6 +51,11 @@ const VoiceList: React.FC<VoiceListProps> = ({
 }) => {
   const _ = useTranslation();
   const [gender, setGender] = useState<GenderFilter>('all');
+  const [showCompare, setShowCompare] = useState(false);
+  const [comparePassage, setComparePassage] = useState(
+    'Between 2000-2007, USAID teams in St. Petersburg measured steady clarity.',
+  );
+  const online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
   // A name a user's own service gave is shown as is; built-in names are UI strings.
   const nameOf = (item: TTSVoice | TTSVoicesGroup) => (item.literalName ? item.name : _(item.name));
   const hasGenders = groups.some((group) => group.voices.some((voice) => voice.gender));
@@ -65,30 +71,54 @@ const VoiceList: React.FC<VoiceListProps> = ({
 
   return (
     <div className='flex w-full flex-col gap-4'>
-      {hasGenders && (
-        <div
-          role='radiogroup'
-          aria-label={_('Gender')}
-          className='bg-base-200 eink-bordered inline-flex items-center self-start rounded-full p-0.5'
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        {hasGenders && (
+          <div
+            role='radiogroup'
+            aria-label={_('Gender')}
+            className='bg-base-200 eink-bordered inline-flex items-center self-start rounded-full p-0.5'
+          >
+            {(['all', 'female', 'male'] as const).map((value) => (
+              <button
+                key={value}
+                type='button'
+                role='radio'
+                aria-checked={gender === value}
+                onClick={() => setGender(value)}
+                className={clsx(
+                  'flex h-9 items-center justify-center rounded-full px-4 text-[0.85em] font-medium transition-colors',
+                  'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
+                  gender === value
+                    ? 'bg-base-300 text-base-content eink-inverted shadow-xs'
+                    : 'text-base-content/60 hover:text-base-content',
+                )}
+              >
+                {genderLabel(value)}
+              </button>
+            ))}
+          </div>
+        )}
+        <button
+          type='button'
+          className='btn btn-ghost btn-sm'
+          aria-expanded={showCompare}
+          onClick={() => setShowCompare((v) => !v)}
         >
-          {(['all', 'female', 'male'] as const).map((value) => (
-            <button
-              key={value}
-              type='button'
-              role='radio'
-              aria-checked={gender === value}
-              onClick={() => setGender(value)}
-              className={clsx(
-                'flex h-9 items-center justify-center rounded-full px-4 text-[0.85em] font-medium transition-colors',
-                'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
-                gender === value
-                  ? 'bg-base-300 text-base-content eink-inverted shadow-xs'
-                  : 'text-base-content/60 hover:text-base-content',
-              )}
-            >
-              {genderLabel(value)}
-            </button>
-          ))}
+          {_('Compare passage')}
+        </button>
+      </div>
+      {showCompare && (
+        <div className='bg-base-200/70 eink-bordered flex flex-col gap-1.5 rounded-xl p-3'>
+          <label htmlFor='voice-compare-passage' className='text-xs font-medium'>
+            {_('Comparison passage (tap play on any voice to compare)')}
+          </label>
+          <textarea
+            id='voice-compare-passage'
+            rows={2}
+            className='textarea textarea-bordered w-full text-xs'
+            value={comparePassage}
+            onChange={(e) => setComparePassage(e.target.value)}
+          />
         </div>
       )}
       {shown.length === 0 && (
@@ -107,6 +137,7 @@ const VoiceList: React.FC<VoiceListProps> = ({
             const locked = !!voice.disabled && !!voice.tier;
             const status = preview.statusOf(group, voice);
             const canPreview = canPreviewEngine(group.engine) && (!voice.disabled || locked);
+            const readiness = getVoiceReadiness(group, voice, online);
             return (
               <div key={voice.id} className='flex min-h-14 items-center gap-3 pe-4'>
                 {canPreview && (
@@ -117,7 +148,9 @@ const VoiceList: React.FC<VoiceListProps> = ({
                     }
                     title={status ? _('Stop Preview') : _('Preview')}
                     aria-pressed={!!status}
-                    onClick={() => preview.toggle(group, voice)}
+                    onClick={() =>
+                      preview.toggle(group, voice, showCompare ? comparePassage : undefined)
+                    }
                     className={clsx(
                       'eink-bordered flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150',
                       'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
@@ -163,10 +196,14 @@ const VoiceList: React.FC<VoiceListProps> = ({
                         getVoiceLanguageName(voice.lang),
                         voice.variant === 'multilingual' && _('Multilingual'),
                         voice.variant === 'expressive' && _('Expressive'),
+                        _(readiness.suitabilityLabel),
                       ]
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
+                  </span>
+                  <span className='badge badge-sm badge-ghost shrink-0'>
+                    {_(readiness.badgeLabel)}
                   </span>
                   {voice.tier && (
                     <span className='badge badge-sm badge-ghost shrink-0'>

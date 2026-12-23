@@ -463,6 +463,7 @@ export interface TTSConfig {
   ttsSentenceGap: number;
   ttsParagraphGap: number;
   ttsVoice: string;
+  ttsDialogueVoice?: string;
   // Prefer the book's own recorded narration (EPUB 3 Media Overlays) over
   // synthesized speech. Defaults on, so a read-along book is read by its
   // narrator; picking a synthetic voice while that book is open clears it.
