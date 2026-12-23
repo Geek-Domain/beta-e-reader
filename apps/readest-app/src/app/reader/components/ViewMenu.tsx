@@ -541,15 +541,6 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
           onClick={() => setApplyThemeToPDF(!applyThemeToPDF)}
         />
       )}
-      {bookData.book?.format === 'PDF' && (
-        <MenuItem
-          label={_('Local OCR (Offline)')}
-          onClick={() => {
-            setIsDropdownOpen?.(false);
-            setLocalOcrDialogVisible(true);
-          }}
-        />
-      )}
 
       <hr aria-hidden='true' className='border-base-300 my-1' />
 
@@ -639,6 +630,15 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
           setStudyToolsDialogVisible(true);
         }}
       />
+      {bookData.book?.format === 'PDF' && (
+        <MenuItem
+          label={_('Local OCR (Offline)')}
+          onClick={() => {
+            setIsDropdownOpen?.(false);
+            setLocalOcrDialogVisible(true);
+          }}
+        />
+      )}
       <MenuItem label={_('Settings')} Icon={PiGear} onClick={openSettingsDialog} />
       <hr aria-hidden='true' className='border-base-300 my-1' />
 
