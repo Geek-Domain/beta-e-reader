@@ -1,17 +1,26 @@
+import { recordTiming } from '@/services/diagnostics';
 import type { FoliateView } from '@/types/view';
 
-// The book's writing direction stays intact. Only the physical swipe changes.
-export function rightwardTurn(dx: number, dy: number, elapsed: number): 'next' | 'prev' | null {
+// The book's writing direction stays intact. Physical swipe right advances in LTR
+// and reverses in native RTL books.
+export function rightwardTurn(
+  dx: number,
+  dy: number,
+  elapsed: number,
+  rtl = false,
+): 'next' | 'prev' | null {
   const distance = Math.abs(dx);
   if (distance < 32 || distance < Math.abs(dy) * 1.35) return null;
   if (distance < 72 && distance / Math.max(1, elapsed) < 0.22) return null;
-  return dx > 0 ? 'next' : 'prev';
+  const forward = rtl ? dx < 0 : dx > 0;
+  return forward ? 'next' : 'prev';
 }
 
 const active = new WeakSet<FoliateView>();
 export async function turnPage(view: FoliateView, direction: 'next' | 'prev', animated: boolean) {
   if (active.has(view)) return;
   active.add(view);
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const renderer = view.renderer;
   const wasAnimated = renderer.hasAttribute('animated');
   const commit = renderer.hasAttribute('data-native-paper-commit');
@@ -36,6 +45,11 @@ export async function turnPage(view: FoliateView, direction: 'next' | 'prev', an
       );
     }
   } finally {
+    const finishedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    recordTiming('page_turn', finishedAt - startedAt, {
+      direction,
+      animated: Boolean(animated),
+    });
     if (wasAnimated) renderer.setAttribute('animated', '');
     if (!commit) renderer.removeAttribute('data-native-paper-commit');
     active.delete(view);

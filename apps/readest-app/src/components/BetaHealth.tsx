@@ -5,6 +5,13 @@ import Dialog from '@/components/Dialog';
 import { BoxedList, SettingsRow } from '@/components/settings/primitives';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
+import {
+  clearDiagnostics,
+  exportSanitizedDiagnosticsReport,
+  getDiagEvents,
+  getTimingSummary,
+  installGlobalDiagnosticsHandlers,
+} from '@/services/diagnostics';
 import { getKokoroVoiceStatus } from '@/services/tts/providers/kokoro';
 import { getPersonalVoiceStatus } from '@/services/tts/providers/personal';
 import { getSupertonicVoiceStatus } from '@/services/tts/providers/supertonic';
@@ -73,6 +80,11 @@ export default function BetaHealth({ onClose }: { onClose: () => void }) {
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [tone, setTone] = useState('');
+  const [diagVersion, bumpDiagVersion] = useState(0);
+
+  useEffect(() => {
+    installGlobalDiagnosticsHandlers();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -101,6 +113,28 @@ export default function BetaHealth({ onClose }: { onClose: () => void }) {
       setSaving(false);
     }
   };
+
+  const exportDiagnostics = async () => {
+    if (!appService) return;
+    setSaving(true);
+    setMessage('');
+    try {
+      const saved = await appService.saveFile(
+        'beta-diagnostics.txt',
+        exportSanitizedDiagnosticsReport(),
+        { mimeType: 'text/plain' },
+      );
+      setMessage(saved ? _('Diagnostics log exported.') : _('Diagnostics log was not saved.'));
+    } catch {
+      setMessage(_('Diagnostics log was not saved.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const timingSummaries = getTimingSummary();
+  const diagEvents = getDiagEvents();
+  void diagVersion;
 
   const testSound = async () => {
     let context: AudioContext | undefined;
@@ -187,7 +221,41 @@ export default function BetaHealth({ onClose }: { onClose: () => void }) {
           >
             {_('Export report')}
           </button>
+          <button
+            type='button'
+            className='btn btn-outline'
+            disabled={saving || !appService}
+            onClick={exportDiagnostics}
+          >
+            {_('Export diagnostics')}
+          </button>
+          <button
+            type='button'
+            className='btn btn-ghost'
+            disabled={saving}
+            onClick={() => {
+              clearDiagnostics();
+              bumpDiagVersion((v) => v + 1);
+              setMessage(_('Local diagnostics cleared.'));
+            }}
+          >
+            {_('Clear diagnostics')}
+          </button>
         </div>
+        {timingSummaries.length > 0 && (
+          <BoxedList title={_('Performance timings (sanitised)')}>
+            {timingSummaries.map((s) => (
+              <SettingsRow asLabel={false} key={s.metric} label={s.metric}>
+                <span className='max-w-[60%] text-end text-xs font-medium'>
+                  {`${s.lastMs}ms (median ${s.medianMs}ms, p95 ${s.p95Ms}ms, n=${s.count})`}
+                </span>
+              </SettingsRow>
+            ))}
+          </BoxedList>
+        )}
+        <p className='text-base-content/70 text-xs'>
+          {`${diagEvents.length} ${_('sanitised timing and error events stored on this device.')}`}
+        </p>
         <p role='status'>{message}</p>
       </div>
     </Dialog>

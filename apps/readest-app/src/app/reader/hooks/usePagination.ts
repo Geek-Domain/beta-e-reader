@@ -757,7 +757,7 @@ export const usePagination = (
             .some(({ doc }) => doc.getSelection?.()?.isCollapsed === false)
         )
           return false;
-        const direction = rightwardTurn(deltaX, deltaY, deltaT);
+        const direction = rightwardTurn(deltaX, deltaY, deltaT, Boolean(viewSettings.rtl));
         if (!direction || startPanX === undefined) return false;
         if (panning && !(direction === 'next' ? view.renderer.atEnd : view.renderer.atStart))
           setFixedLayoutZoom(bookKey, view, 100);

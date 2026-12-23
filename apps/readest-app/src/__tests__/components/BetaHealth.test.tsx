@@ -3,6 +3,7 @@ import { type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import BetaHealth from '@/components/BetaHealth';
+import { clearDiagnostics, recordDiagError, recordTiming } from '@/services/diagnostics';
 
 const state = vi.hoisted(() => ({
   saveFile: vi.fn(),
@@ -45,6 +46,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearDiagnostics();
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -88,4 +90,24 @@ it('offers a tone only after a tap and explains unavailable audio', async () => 
   expect(screen.queryByText(/Could not play/)).toBeNull();
   fireEvent.click(button);
   await screen.findByText(/Could not play the tone/);
+});
+
+it('exports and clears sanitised diagnostics separately without leaking book text or paths', async () => {
+  recordTiming('page_turn', 18.5);
+  recordDiagError('tts', new Error('Failed C:\\Users\\Private\\book.epub'), {
+    title: 'Private Book',
+    provider: 'kokoro',
+  });
+  render(<BetaHealth onClose={vi.fn()} />);
+  await screen.findByText('page_turn');
+  fireEvent.click(screen.getByRole('button', { name: 'Export diagnostics' }));
+  await screen.findByText('Diagnostics log exported.');
+  const [diagFile, diagText] = state.saveFile.mock.calls[0]!;
+  expect(diagFile).toBe('beta-diagnostics.txt');
+  expect(diagText).toContain('βeta E-Reader Diagnostics (Sanitised)');
+  expect(diagText).toContain('page_turn:');
+  expect(diagText).not.toContain('Private');
+  expect(diagText).not.toContain('book.epub');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear diagnostics' }));
+  await screen.findByText('Local diagnostics cleared.');
 });

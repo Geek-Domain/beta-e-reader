@@ -8,9 +8,12 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useResetViewSettings } from '@/hooks/useResetSettings';
 import { SettingsPanelPanelProp } from './SettingsDialog';
 import { saveViewSettings } from '@/helpers/settings';
+import dynamic from 'next/dynamic';
 import { validateCSS, formatCSS } from '@/utils/css';
 import { getStyles } from '@/utils/style';
-import { BoxedList } from './primitives';
+import { BoxedList, SettingsRow } from './primitives';
+
+const BetaHealth = dynamic(() => import('@/components/BetaHealth'), { ssr: false });
 
 type CSSType = 'book' | 'reader';
 
@@ -29,6 +32,7 @@ const MiscPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
   const [uiError, setUIError] = useState<string | null>(null);
 
   const [inputFocusInAndroid, setInputFocusInAndroid] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const uiTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -215,6 +219,19 @@ const MiscPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
         uiTextareaRef,
         'settings.custom.readerUiCss',
       )}
+
+      <BoxedList title={_('Device Diagnostics')}>
+        <SettingsRow asLabel={false} label={_('βeta Health Check & Diagnostics')}>
+          <button
+            type='button'
+            className='btn btn-sm btn-outline'
+            onClick={() => setShowDiagnostics(true)}
+          >
+            {_('Open diagnostics')}
+          </button>
+        </SettingsRow>
+      </BoxedList>
+      {showDiagnostics && <BetaHealth onClose={() => setShowDiagnostics(false)} />}
     </div>
   );
 };

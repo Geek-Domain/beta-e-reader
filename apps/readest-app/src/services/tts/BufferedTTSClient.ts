@@ -1,4 +1,5 @@
 import { isBuildingHub } from '@/services/buildingHub';
+import { recordDiagError, recordTiming } from '@/services/diagnostics';
 import { NativeAudioPlayer } from './NativeAudioPlayer';
 import { TTSClient, TTSCapabilities, TTSMessageEvent } from './TTSClient';
 import { TTSWordBoundary } from '@/libs/edgeTTS';
@@ -251,6 +252,8 @@ export class BufferedTTSClient implements TTSClient {
       return;
     }
 
+    const speakStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let firstChunkRecorded = false;
     await this.stopInternal();
 
     const queue = new AsyncQueue<SpeakQueueEvent>();
@@ -299,6 +302,11 @@ export class BufferedTTSClient implements TTSClient {
       for (;;) {
         const event = await queue.next();
         if (event.kind === 'chunk-start') {
+          if (!firstChunkRecorded) {
+            firstChunkRecorded = true;
+            const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            recordTiming('tts_first_audio', now - speakStartedAt, { provider: this.name });
+          }
           const meta = chunkMeta[event.index];
           if (!meta) continue;
           const located = this.controller?.dispatchSpeakMark(meta.mark);
@@ -323,6 +331,7 @@ export class BufferedTTSClient implements TTSClient {
           yield { code: 'end', message: 'Speak finished' } as TTSMessageEvent;
           return;
         } else {
+          recordDiagError('tts:buffered', event.message, { provider: this.name });
           yield { code: 'error', message: event.message } as TTSMessageEvent;
           return;
         }
