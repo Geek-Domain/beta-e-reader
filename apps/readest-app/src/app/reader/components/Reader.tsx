@@ -29,6 +29,7 @@ import { VocabularyDialog } from '@/components/vocabulary/VocabularyDialog';
 import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import LocalOcrDialog from '@/components/ocr/LocalOcrPanel';
+import StudyToolsDialog from '@/components/study/StudyToolsPanel';
 import { ProofreadRulesManager } from './ProofreadRules';
 import { Toast } from '@/components/Toast';
 import { getLocale } from '@/utils/misc';

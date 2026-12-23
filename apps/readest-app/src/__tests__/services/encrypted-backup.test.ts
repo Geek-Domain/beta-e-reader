@@ -65,7 +65,7 @@ describe('encryptedBackup service', () => {
     });
     expect(wrongPass.ok).toBe(false);
     expect(wrongPass.error).toBe('BACKUP_WRONG_PASSWORD_OR_CORRUPT');
-    expect(liveState.books[0]!.hash).toBe('existing');
+    expect(liveState.books[0]!['hash']).toBe('existing');
 
     const corruptRes = await restoreEncryptedBackupAtomically({
       rawEnvelope: { ...envelope, ciphertextB64: 'AAAA' },
@@ -76,7 +76,7 @@ describe('encryptedBackup service', () => {
       },
     });
     expect(corruptRes.ok).toBe(false);
-    expect(liveState.books[0]!.hash).toBe('existing');
+    expect(liveState.books[0]!['hash']).toBe('existing');
   });
 
   it('rolls back cleanly if applyPayload fails midway (e.g. low storage QuotaExceededError)', async () => {
@@ -110,6 +110,6 @@ describe('encryptedBackup service', () => {
     expect(failedApply.ok).toBe(false);
     expect(failedApply.rolledBack).toBe(true);
     expect(failedApply.error).toContain('QuotaExceededError');
-    expect(liveState.books[0]!.hash).toBe('orig');
+    expect(liveState.books[0]!['hash']).toBe('orig');
   });
 });
