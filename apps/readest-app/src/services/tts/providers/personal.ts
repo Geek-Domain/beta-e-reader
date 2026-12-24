@@ -127,7 +127,12 @@ export class PersonalSpeechProvider implements SpeechProvider {
         requestId,
       });
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      const audio = Uint8Array.from(atob(result.audio), (c) => c.charCodeAt(0));
+      const binary = atob(result.audio);
+      const len = binary.length;
+      const audio = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        audio[i] = binary.charCodeAt(i);
+      }
       if (audio.length < 44 || String.fromCharCode(...audio.subarray(0, 4)) !== 'RIFF')
         throw new Error('INVALID_GENERATED_AUDIO');
       return { audio: audio.buffer, boundaries: [] };

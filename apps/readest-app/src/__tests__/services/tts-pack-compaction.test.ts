@@ -999,4 +999,21 @@ describe('SqliteTTSCacheStore pack portability', () => {
     expect(new Uint8Array((await store.get('edge-k1'))!.audio)[0]).toBe(1);
     expect(new Uint8Array((await store.get('kokoro-k1'))!.audio)[0]).toBe(3);
   });
+
+  test('batches entry updates in #adoptPack for sections exceeding 100 entries', async () => {
+    const marks = Array.from({ length: 125 }, (_, i) => `0:m${i}`);
+    const keys = Array.from({ length: 125 }, (_, i) => `batch-k${i}`);
+    await store.registerSectionMarks(12, marks);
+    for (let i = 0; i < keys.length; i++) {
+      await store.put(keys[i]!, sentence(i + 1));
+      await store.recordMarkKey(12, i, keys[i]!);
+    }
+    const execute = vi.spyOn(db, 'execute');
+    expect(await store.compact()).toBe(1);
+    const entryInserts = execute.mock.calls.filter(
+      ([sql]) => typeof sql === 'string' && sql.includes('INSERT INTO entries'),
+    );
+    expect(entryInserts).toHaveLength(2);
+    expect(new Uint8Array((await store.get('batch-k124'))!.audio)[0]).toBe(125);
+  });
 });

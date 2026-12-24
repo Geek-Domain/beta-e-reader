@@ -137,4 +137,14 @@ describe('SqliteTTSCacheStore', () => {
     expect(got).not.toBeNull();
     expect(got!.boundaries).toEqual(BOUNDARIES);
   });
+
+  test('skips eviction and active-download SELECTs per sentence during an active download', async () => {
+    const store = makeStore(1024 * 1024);
+    await store.beginDownloadSections([7]);
+    const select = vi.spyOn(db, 'select');
+    await store.put('dl-1', entry(64), { provider: 'custom-tts', voice: 'kokoro:3' });
+    await store.put('dl-2', entry(64), { provider: 'custom-tts', voice: 'kokoro:3' });
+    expect(select).not.toHaveBeenCalled();
+    await store.cancelDownloadSections([7]);
+  });
 });

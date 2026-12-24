@@ -1,5 +1,5 @@
 import { isBuildingHub } from '@/services/buildingHub';
-import { rightwardTurn, turnPage } from '../utils/rightwardTurn';
+import { resolveSwipeRightToAdvance, rightwardTurn, turnPage } from '../utils/rightwardTurn';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { FoliateView } from '@/types/view';
@@ -738,8 +738,11 @@ export const usePagination = (
       swipeStartPanXRef.current = undefined;
       const bookData = getBookData(bookKey);
       const viewSettings = getViewSettings(bookKey);
-      const readerSwipe = isBuildingHub() && appService?.isAndroidApp;
-      if ((!readerSwipe && !bookData?.isFixedLayout) || viewSettings?.scrolled) return false;
+      const swipeRightEnabled = resolveSwipeRightToAdvance(
+        viewSettings,
+        isBuildingHub() && Boolean(appService?.isAndroidApp),
+      );
+      if ((!swipeRightEnabled && !bookData?.isFixedLayout) || viewSettings?.scrolled) return false;
       if (viewSettings?.disableSwipe) return false;
 
       const { deltaX, deltaY, deltaT } = detail;
@@ -748,7 +751,7 @@ export const usePagination = (
       if (panning) {
         if (startPanX === undefined || !isDragPastPanEdge(startPanX, deltaX)) return false;
       }
-      if (readerSwipe && viewSettings && viewRef.current) {
+      if (swipeRightEnabled && viewSettings && viewRef.current) {
         const view = viewRef.current;
         if (view.renderer.hasAttribute('captured-turn-style')) return false;
         if (
@@ -757,7 +760,13 @@ export const usePagination = (
             .some(({ doc }) => doc.getSelection?.()?.isCollapsed === false)
         )
           return false;
-        const direction = rightwardTurn(deltaX, deltaY, deltaT, Boolean(viewSettings.rtl));
+        const direction = rightwardTurn(
+          deltaX,
+          deltaY,
+          deltaT,
+          Boolean(viewSettings.rtl),
+          swipeRightEnabled,
+        );
         if (!direction || startPanX === undefined) return false;
         if (panning && !(direction === 'next' ? view.renderer.atEnd : view.renderer.atStart))
           setFixedLayoutZoom(bookKey, view, 100);

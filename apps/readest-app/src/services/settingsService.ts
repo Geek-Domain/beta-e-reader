@@ -26,6 +26,7 @@ import {
   DEFAULT_EINK_VIEW_SETTINGS,
   DEFAULT_VIEW_SETTINGS_CONFIG,
 } from './constants';
+import { isBuildingHub } from './buildingHub';
 import { DEFAULT_AI_SETTINGS } from './ai/constants';
 import { getTargetLang, isCJKEnv } from '@/utils/misc';
 import { safeLoadJSON, safeSaveJSON } from './persistence';
@@ -34,6 +35,7 @@ export interface Context {
   fs: FileSystem;
   isMobile: boolean;
   isDesktopApp?: boolean;
+  isAndroidApp?: boolean;
   isEink: boolean;
   isAppDataSandbox: boolean;
 }
@@ -52,6 +54,9 @@ export function getDefaultViewSettings(ctx: Context): ViewSettings {
     ...DEFAULT_VIEW_SETTINGS_CONFIG,
     spreadMode: ctx.isDesktopApp ? 'auto' : 'none',
     ...(ctx.isMobile ? DEFAULT_MOBILE_VIEW_SETTINGS : {}),
+    ...(isBuildingHub() && ctx.isAndroidApp
+      ? { pageTurnStyle: 'slide' as const, swipeRightToAdvance: true }
+      : {}),
     ...(ctx.isEink ? DEFAULT_EINK_VIEW_SETTINGS : {}),
     ...(isCJKEnv() ? DEFAULT_CJK_VIEW_SETTINGS : {}),
     ...{ ...DEFAULT_TRANSLATOR_CONFIG, translateTargetLang: getTargetLang() },

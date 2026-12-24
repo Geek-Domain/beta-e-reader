@@ -31,12 +31,22 @@ object PersonalVoiceWav {
   }
   fun encode(samples:FloatArray,rate:Int):ByteArray {
     require(rate in 8000..48000 && samples.isNotEmpty() && samples.size <= rate*120) { "INVALID_AUDIO" }
-    val b=ByteBuffer.allocate(44+samples.size*2).order(ByteOrder.LITTLE_ENDIAN)
-    b.put("RIFF".toByteArray());b.putInt(36+samples.size*2);b.put("WAVEfmt ".toByteArray());b.putInt(16)
-    b.putShort(1);b.putShort(1);b.putInt(rate);b.putInt(rate*2);b.putShort(2);b.putShort(16)
-    b.put("data".toByteArray());b.putInt(samples.size*2)
-    samples.forEach{require(it.isFinite()){ "INVALID_AUDIO" };b.putShort((it.coerceIn(-1f,1f)*32767).toInt().toShort())}
-    return b.array()
+    val dataBytes = samples.size * 2
+    val out = ByteArray(44 + dataBytes)
+    val b = ByteBuffer.wrap(out, 0, 44).order(ByteOrder.LITTLE_ENDIAN)
+    b.put("RIFF".toByteArray());b.putInt(36 + dataBytes);b.put("WAVEfmt ".toByteArray());b.putInt(16)
+    b.putShort(1);b.putShort(1);b.putInt(rate);b.putInt(rate * 2);b.putShort(2);b.putShort(16)
+    b.put("data".toByteArray());b.putInt(dataBytes)
+    var pos = 44
+    for (i in samples.indices) {
+      val s = samples[i]
+      require(s.isFinite()) { "INVALID_AUDIO" }
+      val pcm = (s.coerceIn(-1f, 1f) * 32767).toInt()
+      out[pos] = (pcm and 0xff).toByte()
+      out[pos + 1] = ((pcm ushr 8) and 0xff).toByte()
+      pos += 2
+    }
+    return out
   }
 }
 

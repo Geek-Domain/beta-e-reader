@@ -345,4 +345,48 @@ describe('useTTSDownloads', () => {
     rerender({ voice: 'kokoro:3' });
     await waitFor(() => expect(controller.getSectionCacheStatuses).toHaveBeenCalledTimes(3));
   });
+
+  test('bounds Building Hub auto-queue to active + next 2 chapters for local voices and advances window', async () => {
+    vi.stubEnv('NEXT_PUBLIC_BUILDING_HUB', 'true');
+    try {
+      const controller = makeController(() => new Map());
+      Object.assign(controller.view, {
+        book: { sections: [{}, {}, {}, {}, {}] },
+        resolveNavigation: async (href: string) => ({ index: Number(href) }),
+      });
+      mocks.getBookData.mockReturnValue({
+        bookDoc: {
+          toc: [
+            { label: 'Ch 0', href: '0' },
+            { label: 'Ch 1', href: '1' },
+            { label: 'Ch 2', href: '2' },
+            { label: 'Ch 3', href: '3' },
+            { label: 'Ch 4', href: '4' },
+          ],
+        },
+      });
+      const getController = () => controller;
+      const { rerender } = renderHook(
+        ({ section, voice }) =>
+          useTTSDownloads('book-key', getController, false, true, section, voice),
+        { initialProps: { section: 1, voice: 'supertonic:0' } },
+      );
+      await waitFor(() => expect(mocks.queueAll).toHaveBeenCalledTimes(1));
+      expect(mocks.queueAll.mock.calls[0]![1].map((c: { label: string }) => c.label)).toEqual([
+        'Ch 1',
+        'Ch 2',
+        'Ch 3',
+      ]);
+
+      rerender({ section: 2, voice: 'supertonic:0' });
+      await waitFor(() => expect(mocks.queueAll).toHaveBeenCalledTimes(2));
+      expect(mocks.queueAll.mock.calls[1]![1].map((c: { label: string }) => c.label)).toEqual([
+        'Ch 2',
+        'Ch 3',
+        'Ch 4',
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

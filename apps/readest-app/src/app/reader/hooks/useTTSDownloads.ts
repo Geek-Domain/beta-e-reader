@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isBuildingHub } from '@/services/buildingHub';
+import { isKokoroVoiceId } from '@/services/tts/providers/kokoro';
+import { isPersonalVoiceId } from '@/services/tts/providers/personal';
+import { isSupertonicVoiceId } from '@/services/tts/providers/supertonic';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
@@ -165,19 +168,40 @@ export const useTTSDownloads = (
 
   // In Building Hub, automatically pre-render missing chapters starting from
   // the current chapter forward once the book and voice clients are ready.
+  // Local offline voices (Kokoro, Supertonic, Personal) bound auto-queueing to
+  // the active chapter plus the next 2 chapters so background downloads keep
+  // the CPU cool and responsive while sliding forward as reading progresses.
   useEffect(() => {
     if (!isBuildingHub() || !supported || !clientsReady || !chapters.length) return;
     if (clearingRef.current || userCancelledRef.current) return;
-    if (autoQueuedBookRef.current === bookHash) return;
+    const isLocalVoice =
+      !!activeVoiceId &&
+      (isKokoroVoiceId(activeVoiceId) ||
+        isSupertonicVoiceId(activeVoiceId) ||
+        isPersonalVoiceId(activeVoiceId));
+    const activeIdx =
+      activeSectionIndex != null && activeSectionIndex >= 0
+        ? chapters.findIndex(
+            (chapter) =>
+              activeSectionIndex >= chapter.startSection && activeSectionIndex < chapter.endSection,
+          )
+        : -1;
+    const autoKey = isLocalVoice
+      ? `${bookHash}:${activeVoiceId}:${activeIdx}`
+      : `${bookHash}:${activeVoiceId ?? 'default'}`;
+    if (autoQueuedBookRef.current === autoKey) return;
     const ctrl = getController();
     if (!ctrl) return;
     let cancelled = false;
     void ctrl.getSectionCacheStatuses().then((nextStatuses) => {
       if (cancelled || clearingRef.current || userCancelledRef.current) return;
-      if (autoQueuedBookRef.current === bookHash) return;
-      autoQueuedBookRef.current = bookHash;
+      if (autoQueuedBookRef.current === autoKey) return;
+      autoQueuedBookRef.current = autoKey;
       setStatuses(nextStatuses);
-      const pending = orderChaptersForQueue(chapters, activeSectionIndex).filter(
+      const candidates = isLocalVoice
+        ? chapters.slice(Math.max(activeIdx, 0), Math.max(activeIdx, 0) + 3)
+        : orderChaptersForQueue(chapters, activeSectionIndex);
+      const pending = candidates.filter(
         (chapter) =>
           chapterDownloadStatus(chapter, nextStatuses) !== 'complete' &&
           !useTTSDownloadStore.getState().itemForChapter(bookHash, chapter.key),
@@ -187,7 +211,15 @@ export const useTTSDownloads = (
     return () => {
       cancelled = true;
     };
-  }, [bookHash, supported, clientsReady, chapters, activeSectionIndex, getController]);
+  }, [
+    bookHash,
+    supported,
+    clientsReady,
+    chapters,
+    activeSectionIndex,
+    activeVoiceId,
+    getController,
+  ]);
 
   const itemFor = useCallback(
     (chapter: DownloadChapter) =>

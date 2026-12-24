@@ -62,7 +62,12 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
   const router = useRouter();
   const { user } = useAuth();
   const { envConfig, appService } = useEnv();
-  const { setSettingsDialogOpen, setSettingsDialogBookKey } = useSettingsStore();
+  const {
+    setSettingsDialogOpen,
+    setSettingsDialogBookKey,
+    setRequestedPanel,
+    setRequestedSubPage,
+  } = useSettingsStore();
   const { getView, getViewSettings, getViewState, getProgress, setViewSettings, recreateViewer } =
     useReaderStore();
   const config = useBookConfig(bookKey)!;
@@ -132,6 +137,14 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
 
   const openSettingsDialog = () => {
     setIsDropdownOpen?.(false);
+    setSettingsDialogBookKey(bookKey);
+    setSettingsDialogOpen(true);
+  };
+
+  const openPageTurnAnimation = () => {
+    setIsDropdownOpen?.(false);
+    setRequestedPanel?.('Control');
+    setRequestedSubPage?.('page-turn-animation');
     setSettingsDialogBookKey(bookKey);
     setSettingsDialogOpen(true);
   };
@@ -639,6 +652,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
           }}
         />
       )}
+      <MenuItem label={_('Page Turn Animation')} onClick={openPageTurnAnimation} />
       <MenuItem label={_('Settings')} Icon={PiGear} onClick={openSettingsDialog} />
       <hr aria-hidden='true' className='border-base-300 my-1' />
 

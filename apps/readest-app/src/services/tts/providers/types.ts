@@ -62,6 +62,9 @@ export interface PrefetchOptions {
   // Caller lane (defaults to listen; chapter downloads set 'download' so local
   // serial engines queue them below live playback and lookahead).
   lane?: TTSLane;
+  // Skip the persistent store lookup when the caller already verified a cache
+  // miss for the whole section (e.g. TTSDownloader.cachedSentences).
+  skipCacheRead?: boolean;
   // Listen lane only: preloads of upcoming paragraphs. They fill windows after
   // the requests the current paragraph is waiting on.
   background?: boolean;

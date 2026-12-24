@@ -3,7 +3,12 @@ import { SpeechSynthesisFatalError, type SpeechSynthesisResult } from './types';
 export const NATIVE_TEXT_LIMIT = 320;
 
 export function decodeNativeWavBase64(base64: string): SpeechSynthesisResult {
-  const audio = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const binary = atob(base64);
+  const len = binary.length;
+  const audio = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    audio[i] = binary.charCodeAt(i);
+  }
   if (audio.length < 44 || String.fromCharCode(...audio.subarray(0, 4)) !== 'RIFF') {
     throw new Error('INVALID_GENERATED_AUDIO');
   }

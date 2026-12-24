@@ -293,6 +293,9 @@ export interface BookLayout {
   noContinuousScroll: boolean;
   disableClick: boolean;
   disableSwipe: boolean;
+  /* When true, physical swipe right advances pages in LTR books (and reverses
+     in native RTL books). Unset defaults to true on Android Building Hub. */
+  swipeRightToAdvance?: boolean;
   disablePullDownToBookmark: boolean;
   fullscreenClickArea: boolean;
   swapClickArea: boolean;

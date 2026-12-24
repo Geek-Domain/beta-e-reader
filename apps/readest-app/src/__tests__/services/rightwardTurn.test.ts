@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { rightwardTurn, turnPage } from '@/app/reader/utils/rightwardTurn';
+import {
+  resolveSwipeRightToAdvance,
+  rightwardTurn,
+  turnPage,
+} from '@/app/reader/utils/rightwardTurn';
 import { clearDiagnostics, getTimingSummary } from '@/services/diagnostics';
 import type { FoliateView } from '@/types/view';
 
@@ -17,6 +21,15 @@ it('advances on a right swipe and reverses on a left swipe, ignoring taps and ve
   // Native RTL flips horizontal swipe semantics while keeping vertical/velocity guards.
   expect(rightwardTurn(90, 3, 750, true)).toBe('prev');
   expect(rightwardTurn(-86, 7, 320, true)).toBe('next');
+  // Standard swipe-left-to-advance mode (swipeRightToAdvance=false).
+  expect(rightwardTurn(90, 3, 750, false, false)).toBe('prev');
+  expect(rightwardTurn(-86, 7, 320, false, false)).toBe('next');
+  expect(rightwardTurn(90, 3, 750, true, false)).toBe('next');
+  expect(rightwardTurn(-86, 7, 320, true, false)).toBe('prev');
+  expect(resolveSwipeRightToAdvance({ swipeRightToAdvance: false }, true)).toBe(false);
+  expect(resolveSwipeRightToAdvance({ swipeRightToAdvance: true }, false)).toBe(true);
+  expect(resolveSwipeRightToAdvance({}, true)).toBe(true);
+  expect(resolveSwipeRightToAdvance(undefined, false)).toBe(false);
 });
 it('prevents overlapping turns, respects reduced motion, and records page_turn timings', async () => {
   const renderer = document.createElement('div');

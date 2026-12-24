@@ -1,18 +1,29 @@
 import { recordTiming } from '@/services/diagnostics';
 import type { FoliateView } from '@/types/view';
 
-// The book's writing direction stays intact. Physical swipe right advances in LTR
-// and reverses in native RTL books.
+export function resolveSwipeRightToAdvance(
+  viewSettings: { swipeRightToAdvance?: boolean } | null | undefined,
+  defaultSwipeRight: boolean,
+): boolean {
+  return typeof viewSettings?.swipeRightToAdvance === 'boolean'
+    ? viewSettings.swipeRightToAdvance
+    : defaultSwipeRight;
+}
+
+// The book's writing direction stays intact. When swipeRightToAdvance is true,
+// physical swipe right advances in LTR and reverses in native RTL books.
 export function rightwardTurn(
   dx: number,
   dy: number,
   elapsed: number,
   rtl = false,
+  swipeRightToAdvance = true,
 ): 'next' | 'prev' | null {
   const distance = Math.abs(dx);
   if (distance < 32 || distance < Math.abs(dy) * 1.35) return null;
   if (distance < 72 && distance / Math.max(1, elapsed) < 0.22) return null;
-  const forward = rtl ? dx < 0 : dx > 0;
+  const forwardRight = Boolean(swipeRightToAdvance) !== Boolean(rtl);
+  const forward = forwardRight ? dx > 0 : dx < 0;
   return forward ? 'next' : 'prev';
 }
 

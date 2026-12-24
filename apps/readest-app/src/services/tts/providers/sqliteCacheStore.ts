@@ -161,6 +161,8 @@ const SCHEMA = [
 const TOUCH_FLUSH_LIMIT = 64;
 // Rows per multi-row statement, under SQLite's oldest 999-parameter limit.
 const BATCH_ROWS = 300;
+// 8 columns per entry row in #adoptPack: 100 * 8 = 800 <= 999 bind parameters.
+const PACK_BATCH_ROWS = 100;
 
 // importPack stores synced packs under a fingerprint prefixed with this, so a
 // pack adopted from another device never equals the local manifest
@@ -182,6 +184,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
   #compaction: Promise<number> = Promise.resolve(0);
   #pendingTouches = new Map<string, number>();
   #pendingPackTouches = new Map<number, number>();
+  #activeDownloadKnown: boolean | null = null;
 
   constructor(db: DatabaseService, options: SqliteTTSCacheStoreOptions) {
     this.#db = db;
@@ -343,9 +346,11 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
     await this.#ensureSchema();
     const size = entry.audio.byteLength;
     const activeDownload = await this.#hasActiveDownload();
-    if (size > this.#budgetBytes && !activeDownload) return;
-    const fits = await this.#evictUntilFits(size, key);
-    if (!fits && !activeDownload) return;
+    if (!activeDownload) {
+      if (size > this.#budgetBytes) return;
+      const fits = await this.#evictUntilFits(size, key);
+      if (!fits) return;
+    }
     const timestamp = this.#now();
     await this.#db.execute(
       `INSERT OR REPLACE INTO entries
@@ -446,6 +451,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         );
       }
     });
+    if (sections.length > 0) this.#activeDownloadKnown = true;
   }
 
   // A completed explicit download remains pinned only when compaction
@@ -471,6 +477,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         }
       }
     });
+    this.#activeDownloadKnown = null;
   }
 
   async cancelDownloadSections(sections: number[]): Promise<void> {
@@ -480,6 +487,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         await this.#releaseDownloadSection(section);
       }
     });
+    this.#activeDownloadKnown = null;
   }
 
   async #releaseDownloadSection(section: number): Promise<void> {
@@ -595,6 +603,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
       }
       await this.#db.execute('DELETE FROM pinned_sections');
       await this.#db.execute('COMMIT');
+      this.#activeDownloadKnown = false;
     } catch (err) {
       try {
         await this.#db.execute('ROLLBACK');
@@ -802,16 +811,17 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         [finalName],
       );
       const packId = packIds[0]!.id;
-      for (const entry of sidecar.entries) {
+      for (let start = 0; start < sidecar.entries.length; start += PACK_BATCH_ROWS) {
+        const batch = sidecar.entries.slice(start, start + PACK_BATCH_ROWS);
         await this.#db.execute(
           `INSERT INTO entries
              (key, provider, voice, audio, pack_id, pack_offset, pack_length,
               boundaries, duration_ms, size, created_at, accessed_at)
-           VALUES (?, '', '', NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+           VALUES ${batch.map(() => "(?, '', '', NULL, ?, ?, ?, ?, ?, ?, ?, ?)").join(', ')}
            ON CONFLICT(key) DO UPDATE SET
              audio = NULL, pack_id = excluded.pack_id,
              pack_offset = excluded.pack_offset, pack_length = excluded.pack_length`,
-          [
+          batch.flatMap((entry) => [
             entry.key,
             packId,
             entry.offset,
@@ -821,7 +831,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
             entry.length,
             timestamp,
             timestamp,
-          ],
+          ]),
         );
       }
       await this.#db.execute('COMMIT');
@@ -1119,10 +1129,13 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
   }
 
   async #hasActiveDownload(): Promise<boolean> {
+    if (this.#activeDownloadKnown !== null) return this.#activeDownloadKnown;
     const rows = await this.#db.select<DatabaseRow & { section: number }>(
       'SELECT section FROM pinned_sections WHERE active > 0 LIMIT 1',
     );
-    return rows.length > 0;
+    const active = rows.length > 0;
+    this.#activeDownloadKnown = active;
+    return active;
   }
 
   async #evictUntilFits(incomingSize: number, replacingKey: string): Promise<boolean> {
@@ -1363,18 +1376,27 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
     if (this.#pendingTouches.size) {
       const touches = [...this.#pendingTouches];
       this.#pendingTouches.clear();
-      for (const [key, timestamp] of touches) {
-        await this.#db.execute('UPDATE entries SET accessed_at = ? WHERE key = ?', [
-          timestamp,
-          key,
-        ]);
+      for (let start = 0; start < touches.length; start += BATCH_ROWS) {
+        const batch = touches.slice(start, start + BATCH_ROWS);
+        await this.#db.execute(
+          `UPDATE entries
+              SET accessed_at = CASE key ${batch.map(() => 'WHEN ? THEN ?').join(' ')} END
+            WHERE key IN (${batch.map(() => '?').join(', ')})`,
+          [...batch.flat(), ...batch.map(([key]) => key)],
+        );
       }
     }
     if (this.#pendingPackTouches.size) {
       const touches = [...this.#pendingPackTouches];
       this.#pendingPackTouches.clear();
-      for (const [id, timestamp] of touches) {
-        await this.#db.execute('UPDATE packs SET accessed_at = ? WHERE id = ?', [timestamp, id]);
+      for (let start = 0; start < touches.length; start += BATCH_ROWS) {
+        const batch = touches.slice(start, start + BATCH_ROWS);
+        await this.#db.execute(
+          `UPDATE packs
+              SET accessed_at = CASE id ${batch.map(() => 'WHEN ? THEN ?').join(' ')} END
+            WHERE id IN (${batch.map(() => '?').join(', ')})`,
+          [...batch.flat(), ...batch.map(([id]) => id)],
+        );
       }
     }
   }

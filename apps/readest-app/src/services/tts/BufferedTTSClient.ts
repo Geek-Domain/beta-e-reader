@@ -808,12 +808,17 @@ export class BufferedTTSClient implements TTSClient {
     signal?: AbortSignal,
   ): Promise<boolean> {
     if (!this.provider.prefetch || this.provider.serialDownload) return false;
+    const voices = new Map<string, string>();
     const reqs: SpeechSynthesisRequest[] = [];
     for (const { lang, text } of sentences) {
-      const voice = await this.getVoiceIdFromLang(lang);
+      let voice = voices.get(lang);
+      if (voice === undefined) {
+        voice = await this.getVoiceIdFromLang(lang);
+        voices.set(lang, voice);
+      }
       reqs.push({ lang, text, voice, pitch: this.#pitch });
     }
-    this.provider.prefetch(reqs, 'download', signal ?? new AbortController().signal);
+    void this.provider.prefetch(reqs, 'download', signal ?? new AbortController().signal);
     return true;
   }
 
@@ -825,9 +830,14 @@ export class BufferedTTSClient implements TTSClient {
     sentences: { ordinal: number; lang: string; text: string }[],
   ): Promise<Set<number>> {
     if (!(this.provider instanceof CachingProvider)) return new Set();
+    const voices = new Map<string, string>();
     const reqs = [];
     for (const { ordinal, lang, text } of sentences) {
-      const voice = await this.getVoiceIdFromLang(lang);
+      let voice = voices.get(lang);
+      if (voice === undefined) {
+        voice = await this.getVoiceIdFromLang(lang);
+        voices.set(lang, voice);
+      }
       reqs.push({ ordinal, req: { lang, text, voice, pitch: this.#pitch } });
     }
     return this.provider.cachedSentences(section, reqs);
@@ -843,6 +853,7 @@ export class BufferedTTSClient implements TTSClient {
     lang: string,
     text: string,
     signal?: AbortSignal,
+    options?: { skipCacheRead?: boolean; deferMark?: boolean },
   ): Promise<boolean> {
     if (!(this.provider instanceof CachingProvider)) return false;
     const voiceId = await this.getVoiceIdFromLang(lang);
@@ -859,7 +870,7 @@ export class BufferedTTSClient implements TTSClient {
         voiceId,
         signal ?? new AbortController().signal,
         3,
-        { lane: 'download' },
+        { lane: 'download', skipCacheRead: options?.skipCacheRead },
       );
       if (!result) return false;
     } catch (err) {
@@ -874,8 +885,28 @@ export class BufferedTTSClient implements TTSClient {
       );
       return false;
     }
-    await this.provider.recordMark(section, ordinal, req);
+    if (!options?.deferMark) {
+      await this.provider.recordMark(section, ordinal, req);
+    }
     return true;
+  }
+
+  async flushSectionMarks(
+    section: number,
+    marks: { ordinal: number; lang: string; text: string }[],
+  ): Promise<void> {
+    if (!(this.provider instanceof CachingProvider) || !marks.length) return;
+    const voices = new Map<string, string>();
+    const items: { ordinal: number; req: SpeechSynthesisRequest }[] = [];
+    for (const { ordinal, lang, text } of marks) {
+      let voice = voices.get(lang);
+      if (voice === undefined) {
+        voice = await this.getVoiceIdFromLang(lang);
+        voices.set(lang, voice);
+      }
+      items.push({ ordinal, req: { lang, text, voice, pitch: this.#pitch } });
+    }
+    await this.provider.recordMarks(section, items);
   }
 
   async beginDownloadSections(sections: number[]): Promise<void> {

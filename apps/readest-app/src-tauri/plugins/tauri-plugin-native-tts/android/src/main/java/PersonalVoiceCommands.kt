@@ -40,6 +40,7 @@ class PersonalVoiceCommands(private val activity:Activity) {
   private val jobs=ConcurrentHashMap<String,AtomicBoolean>()
   private val cancelledRequests=ConcurrentHashMap.newKeySet<String>()
   private val verifiedRefCache=ConcurrentHashMap<String,ByteArray>()
+  private val profileCache=ConcurrentHashMap<String,PersonalVoiceProfile>()
   @Volatile private var installActive=false
   @Volatile private var installTarget=""
   @Volatile private var installPhase=""
@@ -49,6 +50,7 @@ class PersonalVoiceCommands(private val activity:Activity) {
   fun close() {
     jobs.values.forEach{it.set(true)}
     verifiedRefCache.clear()
+    profileCache.clear()
     worker.execute{synthesis.close();kokoroSynthesis.close();supertonicSynthesis.close()}
     worker.shutdown()
   }
@@ -175,20 +177,25 @@ class PersonalVoiceCommands(private val activity:Activity) {
           }
           "save"->{
             require(args.reference.length<=960064){"INVALID_REFERENCE"}
-            profiles.save(args.id,args.name,Base64.decode(args.reference,Base64.DEFAULT));invoke.resolve()
+            profiles.save(args.id,args.name,Base64.decode(args.reference,Base64.DEFAULT))
+            profileCache.clear()
+            invoke.resolve()
           }
           "delete"->{
             synthesis.close()
             verifiedRefCache.keys.removeIf{it.startsWith("${args.id}:")}
+            profileCache.keys.removeIf{it.startsWith("${args.id}:")}
             profiles.delete(args.id);invoke.resolve()
           }
           "synthesize"->{
             // Keep only one native model resident when switching voice engines.
             kokoroSynthesis.close()
             supertonicSynthesis.close()
-            val profile=profiles.list().find{it.id==args.id && it.fingerprint==args.fingerprint}
-              ?:error("PROFILE_NOT_FOUND")
-            val cacheKey="${profile.id}:${profile.fingerprint}"
+            val cacheKey="${args.id}:${args.fingerprint}"
+            val profile=profileCache[cacheKey]?:profiles.list().find{it.id==args.id && it.fingerprint==args.fingerprint}?.also{
+              if(profileCache.size>=16)profileCache.clear()
+              profileCache[cacheKey]=it
+            }?:error("PROFILE_NOT_FOUND")
             val reference=verifiedRefCache[cacheKey]?:run{
               val loaded=profiles.reference(profile.id).readBytes()
               check(voiceSha(loaded)==profile.fingerprint){"PROFILE_HASH_MISMATCH"}
@@ -197,7 +204,10 @@ class PersonalVoiceCommands(private val activity:Activity) {
               loaded
             }
             val result=synthesis.synthesize(reference,args.text,profile.fingerprint){cancel.get()}
-            if(!profile.ready)profiles.markReady(profile.id)
+            if(!profile.ready){
+              profiles.markReady(profile.id)
+              profileCache[cacheKey]=profile.copy(ready=true)
+            }
             invoke.resolve(JSObject().apply{
               put("audio",Base64.encodeToString(result.wav,Base64.NO_WRAP))
               put("elapsedMs",result.elapsedMs);put("firstAudioMs",result.firstAudioMs);put("durationMs",result.durationMs)

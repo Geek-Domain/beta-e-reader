@@ -40,7 +40,14 @@ export interface CacheWarmer {
     lang: string,
     text: string,
     signal?: AbortSignal,
+    options?: { skipCacheRead?: boolean; deferMark?: boolean },
   ): Promise<boolean>;
+  // Flush a batch of deferred mark recordings from warmSentence (reduces SQLite
+  // round-trips during chapter pre-downloads).
+  flushSectionMarks?(
+    section: number,
+    marks: { ordinal: number; lang: string; text: string }[],
+  ): Promise<void>;
   // Force any newly-completed sections to compact into packs now (and push,
   // if pack sync is on) rather than waiting for the debounced timer.
   compactCache(): Promise<void>;
@@ -123,9 +130,27 @@ export class TTSDownloader {
       const report = () =>
         onProgress?.({ sectionIndex, total: sentences.length, done, synthesized });
       if (done > 0) report();
+      const canBatchMarks = typeof this.#warmer.flushSectionMarks === 'function';
+      const pendingMarks: { ordinal: number; lang: string; text: string }[] = [];
+      const flushMarks = async () => {
+        if (!canBatchMarks || pendingMarks.length === 0) return;
+        const batch = pendingMarks.splice(0, pendingMarks.length);
+        await this.#warmer.flushSectionMarks!(sectionIndex, batch);
+      };
       const warm = async (s: DownloadableSentence) => {
-        const ok = await this.#warmer.warmSentence(sectionIndex, s.ordinal, s.lang, s.text, signal);
+        const ok = await this.#warmer.warmSentence(
+          sectionIndex,
+          s.ordinal,
+          s.lang,
+          s.text,
+          signal,
+          canBatchMarks ? { skipCacheRead: true, deferMark: true } : undefined,
+        );
         if (ok) {
+          if (canBatchMarks) {
+            pendingMarks.push({ ordinal: s.ordinal, lang: s.lang, text: s.text });
+            if (pendingMarks.length >= 16) await flushMarks();
+          }
           done++;
           synthesized++;
           report();
@@ -140,21 +165,25 @@ export class TTSDownloader {
 
       let failed = false;
       let aborted = false;
-      if (windowed) {
-        // Windows run several at a time and may finish in any order: wait on
-        // every sentence at once, so progress moves as soon as any window is
-        // done.
-        const results = await Promise.all(missing.map(warm));
-        aborted = !!signal?.aborted;
-        failed = results.includes(false);
-      } else {
-        for (const s of missing) {
-          if (signal?.aborted) {
-            aborted = true;
-            break;
+      try {
+        if (windowed) {
+          // Windows run several at a time and may finish in any order: wait on
+          // every sentence at once, so progress moves as soon as any window is
+          // done.
+          const results = await Promise.all(missing.map(warm));
+          aborted = !!signal?.aborted;
+          failed = results.includes(false);
+        } else {
+          for (const s of missing) {
+            if (signal?.aborted) {
+              aborted = true;
+              break;
+            }
+            if (!(await warm(s))) failed = true;
           }
-          if (!(await warm(s))) failed = true;
         }
+      } finally {
+        await flushMarks();
       }
 
       // Compact whatever completed. A section left partial by an abort or an

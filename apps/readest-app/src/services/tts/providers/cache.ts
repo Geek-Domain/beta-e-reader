@@ -291,17 +291,23 @@ export class CachingProvider implements SpeechProvider {
   ): Promise<SpeechSynthesisResult> {
     const recent = this.#recent.get(key);
     if (recent) return this.#served(req, recent);
-    try {
-      const cached = await this.#store.get(key);
-      if (cached) {
-        this.#remember(key, cached);
-        return this.#served(req, cached);
+    if (!options?.skipCacheRead) {
+      try {
+        const cached = await this.#store.get(key);
+        if (cached) {
+          this.#remember(key, cached);
+          return this.#served(req, cached);
+        }
+      } catch (err) {
+        console.warn('TTS cache read failed; synthesizing instead', err);
       }
-    } catch (err) {
-      console.warn('TTS cache read failed; synthesizing instead', err);
     }
     const result = await this.#inner.synthesize(req, signal, options);
-    this.#remember(key, result);
+    // Avoid cloning and evicting live playback's 16 MB in-memory LRU cache
+    // during background chapter downloads.
+    if (options?.lane !== 'download') {
+      this.#remember(key, result);
+    }
     try {
       await this.#store.put(
         key,
@@ -376,6 +382,25 @@ export class CachingProvider implements SpeechProvider {
     await this.#store.recordMarkKey?.(section, ordinal, key).catch((err) => {
       console.warn('TTS cache mark recording failed', err);
     });
+  }
+
+  async recordMarks(
+    section: number,
+    marks: { ordinal: number; req: SpeechSynthesisRequest }[],
+  ): Promise<void> {
+    if (this.#inner.cacheable === false || !marks.length) return;
+    const keyed = marks.map(({ ordinal, req }) => ({ ordinal, key: this.#key(req) }));
+    if (this.#store.recordMarkKeys) {
+      await this.#store.recordMarkKeys(section, keyed).catch((err) => {
+        console.warn('TTS cache batched mark recording failed', err);
+      });
+      return;
+    }
+    for (const item of keyed) {
+      await this.#store.recordMarkKey?.(section, item.ordinal, item.key).catch((err) => {
+        console.warn('TTS cache mark recording failed', err);
+      });
+    }
   }
 
   async beginDownloadSections(sections: number[]): Promise<void> {

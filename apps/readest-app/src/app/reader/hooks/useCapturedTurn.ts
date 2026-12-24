@@ -35,6 +35,7 @@ import {
   type TouchDetail,
   useTouchInterceptor,
 } from './useTouchInterceptor';
+import { resolveSwipeRightToAdvance } from '../utils/rightwardTurn';
 import { setFixedLayoutZoom } from './usePagination';
 import { hasReaderOverlay, subscribeReaderOverlays } from '../utils/readerOverlay';
 
@@ -53,7 +54,10 @@ const isPanningFixedLayout = (viewSettings: ViewSettings) =>
   viewSettings.zoomLevel > 100 || viewSettings.zoomMode !== 'fit-page';
 
 const readerSwipe = () => isBuildingHub() && getInitializedAppService()?.isAndroidApp === true;
-const swipeRight = (rtl: boolean) => rtl || readerSwipe();
+const isSwipeRightToAdvance = (viewSettings?: Partial<ViewSettings> | null) =>
+  resolveSwipeRightToAdvance(viewSettings, readerSwipe());
+const swipeRight = (rtl: boolean, swipeRightEnabled: boolean) =>
+  Boolean(rtl) !== Boolean(swipeRightEnabled);
 
 const canCaptureTurn = (viewSettings: ViewSettings) =>
   isTauriAppPlatform() &&
@@ -84,13 +88,15 @@ export const getCapturedTurnStyle = (
   prepareNativeSlide = getInitializedAppService()?.isMobileApp === true,
 ): CapturedTurnStyle | null => {
   if (!canCaptureTurn(viewSettings)) return null;
-  if (readerSwipe() && viewSettings.pageTurnStyle === 'push') return null;
   if (isFixedLayout && isPanningFixedLayout(viewSettings)) return null;
   if (viewSettings.pageTurnStyle === 'curl' || viewSettings.pageTurnStyle === 'flip') return 'curl';
   // `fixed-layout.js` has no strip to scroll, so its push is an instant swap;
-  // the captured pipeline pushes the live view in beside the outgoing
-  // capture instead. Reflowable books keep the paginator's native push.
-  if (viewSettings.pageTurnStyle === 'push') return isFixedLayout ? 'push' : null;
+  // when swipe-right-to-advance is active, reflowable books also need the
+  // captured push pipeline so dragging right smoothly pushes the next page in
+  // instead of falling through to a dead drag.
+  if (viewSettings.pageTurnStyle === 'push') {
+    return isFixedLayout || isSwipeRightToAdvance(viewSettings) ? 'push' : null;
+  }
   if (
     viewSettings.pageTurnStyle === 'slide' &&
     (prepareNativeSlide || !detectViewTransitionGroup())
@@ -122,7 +128,11 @@ export const applyPageTurnAttributes = (
   } else {
     view.renderer.removeAttribute('turn-style');
   }
-  if (viewSettings.disableSwipe || captured || (readerSwipe() && !viewSettings.scrolled)) {
+  if (
+    viewSettings.disableSwipe ||
+    captured ||
+    (isSwipeRightToAdvance(viewSettings) && !viewSettings.scrolled)
+  ) {
     view.renderer.setAttribute('no-swipe', '');
   } else {
     view.renderer.removeAttribute('no-swipe');
@@ -1034,7 +1044,9 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
           }
           gestureIntentRef.current = null;
           const { deltaX } = detail;
-          const forward = swipeRight(viewSettings.rtl) ? deltaX > 0 : deltaX < 0;
+          const swipeRightEnabled = isSwipeRightToAdvance(viewSettings);
+          const forwardRight = swipeRight(viewSettings.rtl, swipeRightEnabled);
+          const forward = forwardRight ? deltaX > 0 : deltaX < 0;
           // Recognition owns the touch even at a book boundary, where no
           // captured animation can start. Otherwise a 1–6px early claim can
           // be replayed as a synthesized toolbar click on release.
@@ -1070,13 +1082,13 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
           if (style !== 'curl') {
             startedState.visualOriginDistance = Math.max(
               0,
-              dragDistance(startedState, detail.deltaX, swipeRight(viewSettings.rtl)),
+              dragDistance(startedState, detail.deltaX, forwardRight),
             );
           }
-          updateDragSample(startedState, detail, swipeRight(viewSettings.rtl));
+          updateDragSample(startedState, detail, forwardRight);
           dragRef.current = startedState;
           if (startedState.edgeTurn) edgeTurnRef.current = startedState.edgeTurn;
-          const beginning = controller.beginDrag(forward, swipeRight(viewSettings.rtl), style);
+          const beginning = controller.beginDrag(forward, forwardRight, style);
           // moveDrag buffers this initial sample even while native capture is
           // pending, then applies it before a queued release can settle.
           controller.moveDrag(startedState.progress, startedState.grabY);
@@ -1094,7 +1106,11 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
             });
           return true;
         }
-        updateDragSample(state, detail, swipeRight(viewSettings?.rtl ?? false));
+        const activeSwipeRight = swipeRight(
+          viewSettings?.rtl ?? false,
+          isSwipeRightToAdvance(viewSettings),
+        );
+        updateDragSample(state, detail, activeSwipeRight);
         controller.moveDrag(state.progress, state.grabY);
         return true;
       }
@@ -1108,7 +1124,11 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
         return false;
       }
       dragRef.current = null;
-      updateDragSample(state, detail, swipeRight(viewSettings?.rtl ?? false));
+      const endSwipeRight = swipeRight(
+        viewSettings?.rtl ?? false,
+        isSwipeRightToAdvance(viewSettings),
+      );
+      updateDragSample(state, detail, endSwipeRight);
       // Store the release position before endDrag joins the controller's
       // serialized queue. This ordering also covers touchcancel.
       controller.moveDrag(state.progress, state.grabY);
@@ -1116,7 +1136,7 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
         afterDrag(state, controller.endDrag(false));
         return true;
       }
-      const signed = dragDistance(state, detail.deltaX, swipeRight(viewSettings?.rtl ?? false));
+      const signed = dragDistance(state, detail.deltaX, endSwipeRight);
       const fullGestureVelocity = signed / (detail.deltaT || 1);
       const releaseVelocity = getReleaseVelocity(state);
       // Slide and push project the release velocity forward over a short

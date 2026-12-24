@@ -14,6 +14,8 @@ import { ImageViewerGesture, PageTurnStyle } from '@/types/book';
 import { SettingsPanelPanelProp } from './SettingsDialog';
 import { annotationToolQuickActions } from '@/app/reader/components/annotator/AnnotationTools';
 import { applyPageTurnAttributes } from '@/app/reader/hooks/useCapturedTurn';
+import { resolveSwipeRightToAdvance } from '@/app/reader/utils/rightwardTurn';
+import { isBuildingHub } from '@/services/buildingHub';
 import { resolveImageViewerGesture } from '@/app/reader/utils/iframeEventHandlers';
 import { isTauriAppPlatform } from '@/services/environment';
 import { DEFAULT_SYSTEM_SETTINGS } from '@/services/constants';
@@ -32,13 +34,14 @@ import { canShareText } from '@/utils/share';
 import { useEinkRefreshSupported } from '@/hooks/useEinkRefreshSupported';
 import { optInTelemetry, optOutTelemetry } from '@/utils/telemetry';
 import KeyboardShortcutsSettings from './KeyboardShortcutsSettings';
+import PageTurnAnimationPanel from './PageTurnAnimationPanel';
 
 const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }) => {
   const _ = useTranslation();
   const { envConfig, appService } = useEnv();
   const { getView, getViews, getViewSettings, recreateViewer } = useReaderStore();
   const { getBookData } = useBookDataStore();
-  const { settings } = useSettingsStore();
+  const { settings, requestedSubPage, setRequestedSubPage } = useSettingsStore();
   const { applyEinkMode } = useEinkMode();
   const bookData = getBookData(bookKey);
   const viewSettings = getViewSettings(bookKey) || settings.globalViewSettings;
@@ -76,8 +79,12 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const [copyToNotebook, setCopyToNotebook] = useState(viewSettings.copyToNotebook);
   const [showToolbarCustomizer, setShowToolbarCustomizer] = useState(false);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
+  const [showPageTurnAnimation, setShowPageTurnAnimation] = useState(false);
   const [animated, setAnimated] = useState(viewSettings.animated);
   const [pageTurnStyle, setPageTurnStyle] = useState(viewSettings.pageTurnStyle || 'push');
+  const [swipeRightToAdvance, setSwipeRightToAdvance] = useState(
+    resolveSwipeRightToAdvance(viewSettings, isBuildingHub() && Boolean(appService?.isAndroidApp)),
+  );
   const [isEink, setIsEink] = useState(viewSettings.isEink);
   const [isColorEink, setIsColorEink] = useState(viewSettings.isColorEink);
   const [einkAutoRefreshInterval, setEinkAutoRefreshInterval] = useState(
@@ -180,6 +187,13 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   )
     ? einkAutoRefreshIntervalOptions
     : [...einkAutoRefreshIntervalOptions, { value: currentInterval, label: currentInterval }];
+  useEffect(() => {
+    if (requestedSubPage === 'page-turn-animation') {
+      setShowPageTurnAnimation(true);
+      setRequestedSubPage?.(null);
+    }
+  }, [requestedSubPage, setRequestedSubPage]);
+
   const handleReset = () => {
     resetToDefaults({
       scrolled: setScrolledMode,
@@ -190,6 +204,13 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
       stablePageNumbers: setStablePageNumbers,
       disableClick: setIsDisableClick,
       disableSwipe: setIsDisableSwipe,
+      swipeRightToAdvance: (value) =>
+        setSwipeRightToAdvance(
+          resolveSwipeRightToAdvance(
+            { swipeRightToAdvance: value },
+            isBuildingHub() && Boolean(appService?.isAndroidApp),
+          ),
+        ),
       disablePullDownToBookmark: setDisablePullDownToBookmark,
       swapClickArea: setSwapClickArea,
       animated: setAnimated,
@@ -356,6 +377,12 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
     applyTurnAttributes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageTurnStyle]);
+
+  useEffect(() => {
+    saveViewSettings(envConfig, bookKey, 'swipeRightToAdvance', swipeRightToAdvance, false, false);
+    applyTurnAttributes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swipeRightToAdvance]);
 
   useEffect(() => {
     const saveEink = async () => {
@@ -542,6 +569,20 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
     return <KeyboardShortcutsSettings onBack={() => setShowKeyboardShortcuts(false)} />;
   }
 
+  if (showPageTurnAnimation) {
+    return (
+      <PageTurnAnimationPanel
+        bookKey={bookKey}
+        onBack={() => setShowPageTurnAnimation(false)}
+        onSync={(next) => {
+          setAnimated(next.animated);
+          setPageTurnStyle(next.pageTurnStyle);
+          setSwipeRightToAdvance(next.swipeRightToAdvance);
+        }}
+      />
+    );
+  }
+
   return (
     <div className='my-4 w-full space-y-6'>
       <BoxedList title={_('Scroll')} data-setting-id='settings.control.scrolledMode'>
@@ -722,6 +763,11 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
             disabled={!animated || isEink}
           />
         </SettingsRow>
+        <NavigationRow
+          title={_('Page Turn Animation')}
+          onClick={() => setShowPageTurnAnimation(true)}
+          data-setting-id='settings.control.pageTurnAnimationPanel'
+        />
       </BoxedList>
 
       <BoxedList title={_('Device')} data-setting-id='settings.control.device'>
