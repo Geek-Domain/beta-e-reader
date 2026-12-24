@@ -271,22 +271,24 @@ describe('applyPageTurnAttributes', () => {
     expect(renderer.hasAttribute('captured-turn-style')).toBe(false);
   });
 
-  it('captures reflowable push, slide, and curl when swipeRightToAdvance is enabled', () => {
+  it('captures reflowable push, slide, and curl when reverseSwipeDirection is enabled and slide/curl by default', () => {
     vi.stubEnv('NEXT_PUBLIC_APP_PLATFORM', 'tauri');
     stubEngine({ startViewTransition: true, nestedGroups: true });
 
-    const push = { ...settings('push'), swipeRightToAdvance: true };
-    const slide = { ...settings('slide'), swipeRightToAdvance: true };
-    const curl = { ...settings('curl'), swipeRightToAdvance: true };
-    const instant = { ...settings('slide'), animated: false, swipeRightToAdvance: true };
+    const defaultPush = settings('push');
+    const defaultSlide = settings('slide');
+    const defaultCurl = settings('curl');
+    const reversedPush = { ...settings('push'), reverseSwipeDirection: true };
+    const instant = { ...settings('slide'), animated: false, reverseSwipeDirection: true };
 
-    expect(getCapturedTurnStyle(push, false, true)).toBe('push');
-    expect(getCapturedTurnStyle(slide, false, true)).toBe('slide');
-    expect(getCapturedTurnStyle(curl, false, true)).toBe('curl');
+    expect(getCapturedTurnStyle(defaultPush, false, true)).toBeNull();
+    expect(getCapturedTurnStyle(defaultSlide, false, true)).toBe('slide');
+    expect(getCapturedTurnStyle(defaultCurl, false, true)).toBe('curl');
+    expect(getCapturedTurnStyle(reversedPush, false, true)).toBe('push');
     expect(getCapturedTurnStyle(instant, false, true)).toBeNull();
 
     const { view, renderer } = makeView();
-    applyPageTurnAttributes(view, push, false, true);
+    applyPageTurnAttributes(view, reversedPush, false, true);
     expect(renderer.getAttribute('captured-turn-style')).toBe('push');
     expect(renderer.hasAttribute('no-swipe')).toBe(true);
   });

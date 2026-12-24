@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   viewSettings: {
     animated: true,
     pageTurnStyle: 'slide',
-    swipeRightToAdvance: true,
+    reverseSwipeDirection: false,
     isEink: false,
   } as Partial<ViewSettings>,
 }));
@@ -67,7 +67,7 @@ describe('PageTurnAnimationPanel', () => {
     mocks.viewSettings = {
       animated: true,
       pageTurnStyle: 'slide',
-      swipeRightToAdvance: true,
+      reverseSwipeDirection: false,
       isEink: false,
     };
   });
@@ -120,13 +120,17 @@ describe('PageTurnAnimationPanel', () => {
     );
     expect(mocks.renderer.removeAttribute).toHaveBeenCalledWith('animated');
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /Swipe Right to Advance/i }));
+    const reverseToggle = screen.getByRole('checkbox', {
+      name: /Reverse Swipe Direction/i,
+    }) as HTMLInputElement;
+    expect(reverseToggle.checked).toBe(false);
+    fireEvent.click(reverseToggle);
     await waitFor(() =>
       expect(mocks.saveViewSettings).toHaveBeenCalledWith(
         {},
         'book-1',
-        'swipeRightToAdvance',
-        false,
+        'reverseSwipeDirection',
+        true,
         false,
         false,
       ),

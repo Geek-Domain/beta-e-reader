@@ -55,7 +55,7 @@ export function getDefaultViewSettings(ctx: Context): ViewSettings {
     spreadMode: ctx.isDesktopApp ? 'auto' : 'none',
     ...(ctx.isMobile ? DEFAULT_MOBILE_VIEW_SETTINGS : {}),
     ...(isBuildingHub() && ctx.isAndroidApp
-      ? { pageTurnStyle: 'slide' as const, swipeRightToAdvance: true }
+      ? { pageTurnStyle: 'slide' as const, reverseSwipeDirection: false }
       : {}),
     ...(ctx.isEink ? DEFAULT_EINK_VIEW_SETTINGS : {}),
     ...(isCJKEnv() ? DEFAULT_CJK_VIEW_SETTINGS : {}),
@@ -166,6 +166,11 @@ export async function loadSettings(ctx: Context): Promise<SystemSettings> {
     ...getDefaultViewSettings(ctx),
     ...settings.globalViewSettings,
   };
+  if ('swipeRightToAdvance' in settings.globalViewSettings) {
+    delete (settings.globalViewSettings as unknown as Record<string, unknown>)[
+      'swipeRightToAdvance'
+    ];
+  }
   settings.aiSettings = {
     ...DEFAULT_AI_SETTINGS,
     ...settings.aiSettings,

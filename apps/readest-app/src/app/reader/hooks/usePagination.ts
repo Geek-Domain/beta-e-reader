@@ -1,5 +1,4 @@
-import { isBuildingHub } from '@/services/buildingHub';
-import { resolveSwipeRightToAdvance, rightwardTurn, turnPage } from '../utils/rightwardTurn';
+import { resolveReverseSwipeDirection, rightwardTurn, turnPage } from '../utils/rightwardTurn';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { FoliateView } from '@/types/view';
@@ -738,11 +737,9 @@ export const usePagination = (
       swipeStartPanXRef.current = undefined;
       const bookData = getBookData(bookKey);
       const viewSettings = getViewSettings(bookKey);
-      const swipeRightEnabled = resolveSwipeRightToAdvance(
-        viewSettings,
-        isBuildingHub() && Boolean(appService?.isAndroidApp),
-      );
-      if ((!swipeRightEnabled && !bookData?.isFixedLayout) || viewSettings?.scrolled) return false;
+      const reverseSwipeEnabled = resolveReverseSwipeDirection(viewSettings);
+      if ((!reverseSwipeEnabled && !bookData?.isFixedLayout) || viewSettings?.scrolled)
+        return false;
       if (viewSettings?.disableSwipe) return false;
 
       const { deltaX, deltaY, deltaT } = detail;
@@ -751,7 +748,7 @@ export const usePagination = (
       if (panning) {
         if (startPanX === undefined || !isDragPastPanEdge(startPanX, deltaX)) return false;
       }
-      if (swipeRightEnabled && viewSettings && viewRef.current) {
+      if (reverseSwipeEnabled && viewSettings && viewRef.current) {
         const view = viewRef.current;
         if (view.renderer.hasAttribute('captured-turn-style')) return false;
         if (
@@ -765,7 +762,7 @@ export const usePagination = (
           deltaY,
           deltaT,
           Boolean(viewSettings.rtl),
-          swipeRightEnabled,
+          reverseSwipeEnabled,
         );
         if (!direction || startPanX === undefined) return false;
         if (panning && !(direction === 'next' ? view.renderer.atEnd : view.renderer.atStart))

@@ -237,6 +237,7 @@ beforeEach(() => {
   h.isFixedLayout = false;
   h.viewSettings.zoomLevel = 100;
   h.viewSettings.zoomMode = 'fit-page';
+  h.viewSettings.reverseSwipeDirection = false;
   h.pageRect = null;
   h.overlay = null;
 });
@@ -299,16 +300,31 @@ describe('useCapturedTurn scroll-lock gate', () => {
   });
 
   test.each([
-    true,
-    false,
-  ])('Android reader turns the curl in the physical swipe direction (%s)', (reader) => {
-    vi.stubEnv('NEXT_PUBLIC_BUILDING_HUB', reader ? 'true' : 'false');
+    [-60, true, false],
+    [60, false, false],
+  ])('Android reader uses progressive swipe by default (dx=%d -> forward=%s)', (dx, expectedForward, expectedRtl) => {
+    vi.stubEnv('NEXT_PUBLIC_BUILDING_HUB', 'true');
     h.android = true;
     const view = makeView();
     renderHook(() => useCapturedTurn('book-1', { current: view }));
     dispatchTouchInterceptors('book-1', detail('start', 0, 0, 0, 150));
+    dispatchTouchInterceptors('book-1', detail('move', dx, 0, 16, 150));
+    expect(h.controller.beginDrag).toHaveBeenCalledExactlyOnceWith(
+      expectedForward,
+      expectedRtl,
+      'curl',
+    );
+  });
+
+  test('Android reader inverts swipe only when reverseSwipeDirection is enabled', () => {
+    vi.stubEnv('NEXT_PUBLIC_BUILDING_HUB', 'true');
+    h.android = true;
+    h.viewSettings.reverseSwipeDirection = true;
+    const view = makeView();
+    renderHook(() => useCapturedTurn('book-1', { current: view }));
+    dispatchTouchInterceptors('book-1', detail('start', 0, 0, 0, 150));
     dispatchTouchInterceptors('book-1', detail('move', 60, 0, 16, 150));
-    expect(h.controller.beginDrag).toHaveBeenCalledExactlyOnceWith(reader, reader, 'curl');
+    expect(h.controller.beginDrag).toHaveBeenCalledExactlyOnceWith(true, true, 'curl');
   });
 
   test('accepts a new native curl swipe while a previous tap is settling', async () => {

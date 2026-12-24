@@ -14,8 +14,7 @@ import { ImageViewerGesture, PageTurnStyle } from '@/types/book';
 import { SettingsPanelPanelProp } from './SettingsDialog';
 import { annotationToolQuickActions } from '@/app/reader/components/annotator/AnnotationTools';
 import { applyPageTurnAttributes } from '@/app/reader/hooks/useCapturedTurn';
-import { resolveSwipeRightToAdvance } from '@/app/reader/utils/rightwardTurn';
-import { isBuildingHub } from '@/services/buildingHub';
+import { resolveReverseSwipeDirection } from '@/app/reader/utils/rightwardTurn';
 import { resolveImageViewerGesture } from '@/app/reader/utils/iframeEventHandlers';
 import { isTauriAppPlatform } from '@/services/environment';
 import { DEFAULT_SYSTEM_SETTINGS } from '@/services/constants';
@@ -82,8 +81,8 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const [showPageTurnAnimation, setShowPageTurnAnimation] = useState(false);
   const [animated, setAnimated] = useState(viewSettings.animated);
   const [pageTurnStyle, setPageTurnStyle] = useState(viewSettings.pageTurnStyle || 'push');
-  const [swipeRightToAdvance, setSwipeRightToAdvance] = useState(
-    resolveSwipeRightToAdvance(viewSettings, isBuildingHub() && Boolean(appService?.isAndroidApp)),
+  const [reverseSwipeDirection, setReverseSwipeDirection] = useState(
+    resolveReverseSwipeDirection(viewSettings),
   );
   const [isEink, setIsEink] = useState(viewSettings.isEink);
   const [isColorEink, setIsColorEink] = useState(viewSettings.isColorEink);
@@ -204,13 +203,8 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
       stablePageNumbers: setStablePageNumbers,
       disableClick: setIsDisableClick,
       disableSwipe: setIsDisableSwipe,
-      swipeRightToAdvance: (value) =>
-        setSwipeRightToAdvance(
-          resolveSwipeRightToAdvance(
-            { swipeRightToAdvance: value },
-            isBuildingHub() && Boolean(appService?.isAndroidApp),
-          ),
-        ),
+      reverseSwipeDirection: (value) =>
+        setReverseSwipeDirection(resolveReverseSwipeDirection({ reverseSwipeDirection: value })),
       disablePullDownToBookmark: setDisablePullDownToBookmark,
       swapClickArea: setSwapClickArea,
       animated: setAnimated,
@@ -379,10 +373,18 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [pageTurnStyle]);
 
   useEffect(() => {
-    saveViewSettings(envConfig, bookKey, 'swipeRightToAdvance', swipeRightToAdvance, false, false);
+    if (reverseSwipeDirection === resolveReverseSwipeDirection(viewSettings)) return;
+    saveViewSettings(
+      envConfig,
+      bookKey,
+      'reverseSwipeDirection',
+      reverseSwipeDirection,
+      false,
+      false,
+    );
     applyTurnAttributes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [swipeRightToAdvance]);
+  }, [reverseSwipeDirection]);
 
   useEffect(() => {
     const saveEink = async () => {
@@ -577,7 +579,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
         onSync={(next) => {
           setAnimated(next.animated);
           setPageTurnStyle(next.pageTurnStyle);
-          setSwipeRightToAdvance(next.swipeRightToAdvance);
+          setReverseSwipeDirection(next.reverseSwipeDirection);
         }}
       />
     );

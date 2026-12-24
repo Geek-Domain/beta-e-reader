@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-  resolveSwipeRightToAdvance,
+  resolveReverseSwipeDirection,
   rightwardTurn,
   turnPage,
 } from '@/app/reader/utils/rightwardTurn';
@@ -11,25 +11,27 @@ afterEach(() => {
   clearDiagnostics();
 });
 
-it('advances on a right swipe and reverses on a left swipe, ignoring taps and vertical movement', () => {
-  expect(rightwardTurn(90, 3, 750)).toBe('next');
-  expect(rightwardTurn(-86, 7, 320)).toBe('prev');
-  expect(rightwardTurn(42, 0, 100)).toBe('next');
+it('advances on a right-to-left swipe by default and reverses on a left-to-right swipe, ignoring taps and vertical movement', () => {
+  // Progressive LTR default (reverseSwipe = false): right-to-left (dx < 0) advances.
+  expect(rightwardTurn(-86, 7, 320)).toBe('next');
+  expect(rightwardTurn(90, 3, 750)).toBe('prev');
+  expect(rightwardTurn(-42, 0, 100)).toBe('next');
   expect(rightwardTurn(20, 1, 50)).toBeNull();
   expect(rightwardTurn(75, 100, 100)).toBeNull();
   expect(rightwardTurn(40, 1, 900)).toBeNull();
   // Native RTL flips horizontal swipe semantics while keeping vertical/velocity guards.
-  expect(rightwardTurn(90, 3, 750, true)).toBe('prev');
-  expect(rightwardTurn(-86, 7, 320, true)).toBe('next');
-  // Standard swipe-left-to-advance mode (swipeRightToAdvance=false).
-  expect(rightwardTurn(90, 3, 750, false, false)).toBe('prev');
-  expect(rightwardTurn(-86, 7, 320, false, false)).toBe('next');
-  expect(rightwardTurn(90, 3, 750, true, false)).toBe('next');
-  expect(rightwardTurn(-86, 7, 320, true, false)).toBe('prev');
-  expect(resolveSwipeRightToAdvance({ swipeRightToAdvance: false }, true)).toBe(false);
-  expect(resolveSwipeRightToAdvance({ swipeRightToAdvance: true }, false)).toBe(true);
-  expect(resolveSwipeRightToAdvance({}, true)).toBe(true);
-  expect(resolveSwipeRightToAdvance(undefined, false)).toBe(false);
+  expect(rightwardTurn(90, 3, 750, true)).toBe('next');
+  expect(rightwardTurn(-86, 7, 320, true)).toBe('prev');
+  // Explicit reverseSwipe=true inverts horizontal swipe direction.
+  expect(rightwardTurn(90, 3, 750, false, true)).toBe('next');
+  expect(rightwardTurn(-86, 7, 320, false, true)).toBe('prev');
+  expect(rightwardTurn(90, 3, 750, true, true)).toBe('prev');
+  expect(rightwardTurn(-86, 7, 320, true, true)).toBe('next');
+  expect(resolveReverseSwipeDirection(undefined)).toBe(false);
+  expect(resolveReverseSwipeDirection({})).toBe(false);
+  expect(resolveReverseSwipeDirection({ reverseSwipeDirection: false })).toBe(false);
+  expect(resolveReverseSwipeDirection({ swipeRightToAdvance: true } as never)).toBe(false);
+  expect(resolveReverseSwipeDirection({ reverseSwipeDirection: true })).toBe(true);
 });
 it('prevents overlapping turns, respects reduced motion, and records page_turn timings', async () => {
   const renderer = document.createElement('div');

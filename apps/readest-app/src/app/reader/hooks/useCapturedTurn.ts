@@ -1,4 +1,3 @@
-import { isBuildingHub } from '@/services/buildingHub';
 import { useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { FoliateView } from '@/types/view';
@@ -35,7 +34,7 @@ import {
   type TouchDetail,
   useTouchInterceptor,
 } from './useTouchInterceptor';
-import { resolveSwipeRightToAdvance } from '../utils/rightwardTurn';
+import { resolveReverseSwipeDirection } from '../utils/rightwardTurn';
 import { setFixedLayoutZoom } from './usePagination';
 import { hasReaderOverlay, subscribeReaderOverlays } from '../utils/readerOverlay';
 
@@ -53,11 +52,9 @@ let captureBroken = false;
 const isPanningFixedLayout = (viewSettings: ViewSettings) =>
   viewSettings.zoomLevel > 100 || viewSettings.zoomMode !== 'fit-page';
 
-const readerSwipe = () => isBuildingHub() && getInitializedAppService()?.isAndroidApp === true;
-const isSwipeRightToAdvance = (viewSettings?: Partial<ViewSettings> | null) =>
-  resolveSwipeRightToAdvance(viewSettings, readerSwipe());
-const swipeRight = (rtl: boolean, swipeRightEnabled: boolean) =>
-  Boolean(rtl) !== Boolean(swipeRightEnabled);
+const isReverseSwipe = (viewSettings?: Partial<ViewSettings> | null) =>
+  resolveReverseSwipeDirection(viewSettings);
+const swipeRight = (rtl: boolean, reverseSwipe: boolean) => Boolean(rtl) !== Boolean(reverseSwipe);
 
 const canCaptureTurn = (viewSettings: ViewSettings) =>
   isTauriAppPlatform() &&
@@ -95,7 +92,7 @@ export const getCapturedTurnStyle = (
   // captured push pipeline so dragging right smoothly pushes the next page in
   // instead of falling through to a dead drag.
   if (viewSettings.pageTurnStyle === 'push') {
-    return isFixedLayout || isSwipeRightToAdvance(viewSettings) ? 'push' : null;
+    return isFixedLayout || isReverseSwipe(viewSettings) ? 'push' : null;
   }
   if (
     viewSettings.pageTurnStyle === 'slide' &&
@@ -131,7 +128,7 @@ export const applyPageTurnAttributes = (
   if (
     viewSettings.disableSwipe ||
     captured ||
-    (isSwipeRightToAdvance(viewSettings) && !viewSettings.scrolled)
+    (isReverseSwipe(viewSettings) && !viewSettings.scrolled)
   ) {
     view.renderer.setAttribute('no-swipe', '');
   } else {
@@ -1044,8 +1041,8 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
           }
           gestureIntentRef.current = null;
           const { deltaX } = detail;
-          const swipeRightEnabled = isSwipeRightToAdvance(viewSettings);
-          const forwardRight = swipeRight(viewSettings.rtl, swipeRightEnabled);
+          const reverseSwipeEnabled = isReverseSwipe(viewSettings);
+          const forwardRight = swipeRight(viewSettings.rtl, reverseSwipeEnabled);
           const forward = forwardRight ? deltaX > 0 : deltaX < 0;
           // Recognition owns the touch even at a book boundary, where no
           // captured animation can start. Otherwise a 1–6px early claim can
@@ -1108,7 +1105,7 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
         }
         const activeSwipeRight = swipeRight(
           viewSettings?.rtl ?? false,
-          isSwipeRightToAdvance(viewSettings),
+          isReverseSwipe(viewSettings),
         );
         updateDragSample(state, detail, activeSwipeRight);
         controller.moveDrag(state.progress, state.grabY);
@@ -1124,10 +1121,7 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
         return false;
       }
       dragRef.current = null;
-      const endSwipeRight = swipeRight(
-        viewSettings?.rtl ?? false,
-        isSwipeRightToAdvance(viewSettings),
-      );
+      const endSwipeRight = swipeRight(viewSettings?.rtl ?? false, isReverseSwipe(viewSettings));
       updateDragSample(state, detail, endSwipeRight);
       // Store the release position before endDrag joins the controller's
       // serialized queue. This ordering also covers touchcancel.

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { MdCheck } from 'react-icons/md';
 import { applyPageTurnAttributes } from '@/app/reader/hooks/useCapturedTurn';
-import { resolveSwipeRightToAdvance } from '@/app/reader/utils/rightwardTurn';
+import { resolveReverseSwipeDirection } from '@/app/reader/utils/rightwardTurn';
 import { useEnv } from '@/context/EnvContext';
 import { saveViewSettings } from '@/helpers/settings';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -20,7 +20,7 @@ interface PageTurnAnimationPanelProps {
   onSync?: (next: {
     animated: boolean;
     pageTurnStyle: PageTurnStyle;
-    swipeRightToAdvance: boolean;
+    reverseSwipeDirection: boolean;
   }) => void;
 }
 
@@ -44,8 +44,8 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
   const [pageTurnStyle, setPageTurnStyle] = useState<PageTurnStyle>(
     viewSettings.pageTurnStyle || (isAndroidBuildingHub ? 'slide' : 'push'),
   );
-  const [swipeRightToAdvance, setSwipeRightToAdvance] = useState<boolean>(
-    resolveSwipeRightToAdvance(viewSettings, isAndroidBuildingHub),
+  const [reverseSwipeDirection, setReverseSwipeDirection] = useState<boolean>(
+    resolveReverseSwipeDirection(viewSettings),
   );
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
@@ -71,7 +71,7 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
   const applyImmediate = (
     nextAnimated: boolean,
     nextStyle: PageTurnStyle,
-    nextSwipeRight: boolean,
+    nextReverseSwipe: boolean,
   ) => {
     const view = getView(bookKey);
     const fresh = getViewSettings(bookKey);
@@ -80,7 +80,7 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
         ...fresh,
         animated: nextAnimated,
         pageTurnStyle: nextStyle,
-        swipeRightToAdvance: nextSwipeRight,
+        reverseSwipeDirection: nextReverseSwipe,
       };
       if (nextAnimated && !merged.isEink) {
         view.renderer.setAttribute('animated', '');
@@ -92,7 +92,7 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
     onSync?.({
       animated: nextAnimated,
       pageTurnStyle: nextStyle,
-      swipeRightToAdvance: nextSwipeRight,
+      reverseSwipeDirection: nextReverseSwipe,
     });
   };
 
@@ -105,13 +105,13 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
     if (id !== 'none') {
       await saveViewSettings(envConfig, bookKey, 'pageTurnStyle', nextStyle, false, false);
     }
-    applyImmediate(nextAnimated, nextStyle, swipeRightToAdvance);
+    applyImmediate(nextAnimated, nextStyle, reverseSwipeDirection);
   };
 
-  const handleToggleSwipeRight = async () => {
-    const next = !swipeRightToAdvance;
-    setSwipeRightToAdvance(next);
-    await saveViewSettings(envConfig, bookKey, 'swipeRightToAdvance', next, false, false);
+  const handleToggleReverseSwipe = async () => {
+    const next = !reverseSwipeDirection;
+    setReverseSwipeDirection(next);
+    await saveViewSettings(envConfig, bookKey, 'reverseSwipeDirection', next, false, false);
     applyImmediate(animated, pageTurnStyle, next);
   };
 
@@ -193,15 +193,19 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
 
       <BoxedList title={_('Swipe Direction')}>
         <SettingsSwitchRow
-          label={_('Swipe Right to Advance')}
-          checked={swipeRightToAdvance}
-          onChange={() => void handleToggleSwipeRight()}
-          data-setting-id='settings.control.swipeRightToAdvance'
+          label={_('Reverse Swipe Direction')}
+          checked={reverseSwipeDirection}
+          onChange={() => void handleToggleReverseSwipe()}
+          data-setting-id='settings.control.reverseSwipeDirection'
         />
         <p className='text-base-content/60 px-4 pb-3 pt-1 text-xs'>
-          {swipeRightToAdvance
-            ? _('Swipe right moves forward in left-to-right books (reverses automatically in RTL).')
-            : _('Standard reading direction: swipe left moves forward in left-to-right books.')}
+          {reverseSwipeDirection
+            ? _(
+                'Reversed swipe: swipe left-to-right for next page, right-to-left for previous page (flips automatically in RTL).',
+              )
+            : _(
+                'Progressive swipe (default): swipe right-to-left for next page, left-to-right for previous page.',
+              )}
         </p>
       </BoxedList>
     </div>
