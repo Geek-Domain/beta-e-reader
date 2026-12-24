@@ -59,6 +59,9 @@ export const DAILY_QUOTA_EXCEEDED = 'DAILY_QUOTA_EXCEEDED';
 export type TTSLane = 'listen' | 'download';
 
 export interface PrefetchOptions {
+  // Caller lane (defaults to listen; chapter downloads set 'download' so local
+  // serial engines queue them below live playback and lookahead).
+  lane?: TTSLane;
   // Listen lane only: preloads of upcoming paragraphs. They fill windows after
   // the requests the current paragraph is waiting on.
   background?: boolean;
@@ -124,7 +127,10 @@ export interface SpeechProvider {
     lane: TTSLane,
     signal: AbortSignal,
     options?: PrefetchOptions,
-  ): void;
+  ): void | Promise<void>;
+  // Promote an already queued/running background or download request to live
+  // priority (0) when live playback joins it.
+  promote?(req: SpeechSynthesisRequest): void;
   // The cache already has this sentence (e.g. a synced pack arrived): a
   // prefetching provider settles it and stops synthesizing it.
   fulfill?(req: SpeechSynthesisRequest, result: SpeechSynthesisResult): void;

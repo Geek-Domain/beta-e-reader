@@ -945,4 +945,58 @@ describe('SqliteTTSCacheStore pack portability', () => {
     await tight.put('k3', sentence(3, 60));
     expect(await packFs.list()).toHaveLength(0);
   });
+
+  test('packs and reports downloaded status independently per voice for the same section', async () => {
+    await store.registerSectionMarks(10, ['m1', 'm2']);
+    await store.beginDownloadSections([10]);
+    await store.put('edge-k1', sentence(1), { provider: 'edge-tts', voice: 'en-US-Andrew' });
+    await store.put('edge-k2', sentence(2), { provider: 'edge-tts', voice: 'en-US-Andrew' });
+    await store.recordMarkKey(10, 0, 'edge-k1');
+    await store.recordMarkKey(10, 1, 'edge-k2');
+    expect(await store.compact()).toBe(1);
+    await store.completeDownloadSections([10]);
+
+    // Edge reports downloaded; Kokoro must NOT inherit Edge's green checkmark.
+    expect((await store.getSectionStatuses('en-US-Andrew')).get(10)).toEqual({
+      total: 2,
+      recorded: 2,
+      packed: true,
+      pinned: true,
+      active: false,
+    });
+    expect((await store.getSectionStatuses('kokoro:3')).get(10)).toEqual({
+      total: 2,
+      recorded: 0,
+      packed: false,
+      pinned: false,
+      active: false,
+    });
+
+    // Kokoro packs cleanly alongside Edge for the same section.
+    await store.beginDownloadSections([10]);
+    await store.put('kokoro-k1', sentence(3), { provider: 'custom-tts', voice: 'kokoro:3' });
+    await store.put('kokoro-k2', sentence(4), { provider: 'custom-tts', voice: 'kokoro:3' });
+    await store.recordMarkKey(10, 0, 'kokoro-k1');
+    await store.recordMarkKey(10, 1, 'kokoro-k2');
+    expect(await store.compact()).toBe(1);
+    await store.completeDownloadSections([10]);
+
+    expect((await store.getSectionStatuses('en-US-Andrew')).get(10)).toEqual({
+      total: 2,
+      recorded: 2,
+      packed: true,
+      pinned: true,
+      active: false,
+    });
+    expect((await store.getSectionStatuses('kokoro:3')).get(10)).toEqual({
+      total: 2,
+      recorded: 2,
+      packed: true,
+      pinned: true,
+      active: false,
+    });
+    // Both voices' audio remain readable.
+    expect(new Uint8Array((await store.get('edge-k1'))!.audio)[0]).toBe(1);
+    expect(new Uint8Array((await store.get('kokoro-k1'))!.audio)[0]).toBe(3);
+  });
 });

@@ -106,7 +106,7 @@ export async function getVoiceInstallProgress(): Promise<VoiceInstallProgress | 
 export class KokoroSpeechProvider implements SpeechProvider {
   readonly id = 'kokoro-tts';
   readonly label = 'Kokoro Expressive (offline)';
-  readonly cacheable = false;
+  readonly cacheable = true;
   readonly prefetchLimits = { maxForeground: 3, maxBackground: 2 };
   readonly #scheduler = new LocalSpeechScheduler({
     invoke: (req, signal) => this.#invokeSynthesize(req, signal),
@@ -191,6 +191,10 @@ export class KokoroSpeechProvider implements SpeechProvider {
     options?: PrefetchOptions,
   ): void {
     this.#scheduler.prefetch(reqs, lane, signal, options);
+  }
+
+  promote(req: SpeechSynthesisRequest): void {
+    this.#scheduler.promote(req);
   }
 
   fulfill(req: SpeechSynthesisRequest): void {

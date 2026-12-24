@@ -31,6 +31,8 @@ const TTSControl: React.FC<TTSControlProps> = ({ bookKey, gridInsets }) => {
     onRequestHidePanel: () => setShowPlayerSheet(false),
   });
 
+  const viewSettings = getViewSettings(bookKey);
+  const activeVoiceId = viewSettings?.ttsVoice || tts.handleGetVoiceId();
   const activeSectionIndex = tts.ttsSectionIndex;
   const downloads = useTTSDownloads(
     bookKey,
@@ -38,9 +40,9 @@ const TTSControl: React.FC<TTSControlProps> = ({ bookKey, gridInsets }) => {
     showPlayerSheet,
     tts.ttsClientsInited,
     activeSectionIndex,
+    activeVoiceId,
   );
 
-  const viewSettings = getViewSettings(bookKey);
   const isEink = viewSettings?.isEink ?? false;
   const playerStyle = viewSettings?.ttsPlayerStyle ?? 'full';
   const hasTimeline = tts.ttsClientsInited && tts.handleSupportsPlaybackInfo();

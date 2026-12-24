@@ -156,6 +156,10 @@ export class SupertonicSpeechProvider implements SpeechProvider {
     this.#scheduler.prefetch(reqs, lane, signal, options);
   }
 
+  promote(req: SpeechSynthesisRequest): void {
+    this.#scheduler.promote(req);
+  }
+
   fulfill(req: SpeechSynthesisRequest): void {
     this.#scheduler.fulfill(req);
   }

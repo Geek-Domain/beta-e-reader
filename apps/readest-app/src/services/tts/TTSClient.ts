@@ -40,6 +40,9 @@ export interface TTSCapabilities {
   // A preload synthesizes and keeps the audio, so preloading the next
   // chapter's opening pays off; engines that ignore preloads skip that work.
   preloadsAudio?: boolean;
+  // Cap the number of upcoming paragraphs preloaded at once (local serial
+  // engines preload a small window in strict reading order).
+  maxPreloadParagraphs?: number;
 }
 
 export interface TTSClient {

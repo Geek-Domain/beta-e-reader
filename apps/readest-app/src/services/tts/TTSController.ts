@@ -1679,7 +1679,8 @@ export class TTSController extends EventTarget {
     // paragraphs requested, however short they are, so the buffer never drains.
     const capabilities = this.ttsClient.getCapabilities();
     const byDuration = !!capabilities.windowedPrefetch;
-    const maxCount = byDuration ? PRELOAD_MAX_PARAGRAPHS : count;
+    const maxCount =
+      capabilities.maxPreloadParagraphs ?? (byDuration ? PRELOAD_MAX_PARAGRAPHS : count);
     const voiceId = this.ttsClient.getVoiceId();
     let seconds = 0;
 
@@ -1911,7 +1912,9 @@ export class TTSController extends EventTarget {
           } else {
             this.dispatchSpeakMark(marks[0]);
           }
-          await this.preloadSSML(ssml, signal);
+          if (!this.ttsClient.getCapabilities().windowedPrefetch) {
+            await this.preloadSSML(ssml, signal);
+          }
         }
         if (signal.aborted) return;
         // Only the native client surfaces an offline engine failure as a

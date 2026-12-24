@@ -317,14 +317,16 @@ export class BookTTSCacheStore implements TTSCacheStore {
     if (created > 0 && bookHash) this.#syncPacks(bookHash, opened.store, 'push');
   }
 
-  async getSectionStatuses(): Promise<
+  async getSectionStatuses(
+    voice?: string,
+  ): Promise<
     Map<
       number,
       { total: number; recorded: number; packed: boolean; pinned: boolean; active: boolean }
     >
   > {
     const opened = await this.#open();
-    return opened ? opened.store.getSectionStatuses() : new Map();
+    return opened ? opened.store.getSectionStatuses(voice) : new Map();
   }
 
   async getSectionDurations(section: number, voice: string): Promise<Map<number, number>> {

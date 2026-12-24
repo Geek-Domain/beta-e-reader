@@ -22,6 +22,7 @@ export class UserSpeechProvider implements SpeechProvider {
   // Cached purely on-device (BookTTSCacheStore skips cloud pack sync in Building Hub).
   readonly cacheable = true;
   readonly serialDownload = isBuildingHub();
+  readonly prefetchLimits = { maxForeground: 3, maxBackground: 2 };
   private readonly custom: OpenAICompatibleSpeechProvider;
   private readonly supertonic = new SupertonicSpeechProvider();
   private readonly personal = new PersonalSpeechProvider();
@@ -87,6 +88,12 @@ export class UserSpeechProvider implements SpeechProvider {
     if (kokoroReqs.length) this.kokoro.prefetch(kokoroReqs, lane, signal, options);
     const personalReqs = reqs.filter((req) => isPersonalVoiceId(req.voice));
     if (personalReqs.length) this.personal.prefetch(personalReqs, lane, signal, options);
+  }
+
+  promote(req: SpeechSynthesisRequest): void {
+    if (isSupertonicVoiceId(req.voice)) this.supertonic.promote(req);
+    else if (isKokoroVoiceId(req.voice)) this.kokoro.promote(req);
+    else if (isPersonalVoiceId(req.voice)) this.personal.promote(req);
   }
 
   fulfill(req: SpeechSynthesisRequest): void {

@@ -27,6 +27,7 @@ import {
 } from './ttsDuration';
 import { CachingProvider } from './providers/cache';
 import {
+  PrefetchOptions,
   SpeechProvider,
   SpeechSynthesisFatalError,
   SpeechSynthesisPermanentError,
@@ -173,6 +174,7 @@ export class BufferedTTSClient implements TTSClient {
     voiceId: string,
     signal: AbortSignal,
     maxAttempts = 3,
+    options?: PrefetchOptions,
   ): Promise<{ data: ArrayBuffer; boundaries: TTSWordBoundary[] } | undefined> => {
     let lastError: unknown;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -183,6 +185,7 @@ export class BufferedTTSClient implements TTSClient {
         const { audio, boundaries } = await this.provider.synthesize(
           { lang, text, voice: voiceId, pitch: this.#pitch },
           signal,
+          options,
         );
         return { data: audio, boundaries };
       } catch (err) {
@@ -395,7 +398,7 @@ export class BufferedTTSClient implements TTSClient {
       const reqs = await this.#requestsAhead(marks, 0, signal, true);
       if (reqs.length && !signal.aborted) {
         const first = reqs[0];
-        this.provider.prefetch(reqs, 'listen', signal, {
+        await this.provider.prefetch(reqs, 'listen', signal, {
           background: true,
           onDelivered: (req, result) => {
             this.#onPrefetchDelivered(req, result);
@@ -855,6 +858,8 @@ export class BufferedTTSClient implements TTSClient {
         text,
         voiceId,
         signal ?? new AbortController().signal,
+        3,
+        { lane: 'download' },
       );
       if (!result) return false;
     } catch (err) {
@@ -908,7 +913,9 @@ export class BufferedTTSClient implements TTSClient {
     >
   > {
     if (!(this.provider instanceof CachingProvider)) return new Map();
-    return this.provider.getSectionStatuses();
+    const voice =
+      this.#currentVoiceId || (await this.getVoiceIdFromLang(this.#primaryLang)) || undefined;
+    return this.provider.getSectionStatuses(voice);
   }
 
   async getCacheBytes(): Promise<number> {
@@ -952,6 +959,8 @@ export class BufferedTTSClient implements TTSClient {
       scheduledGaps: !(this.#player instanceof NativeAudioPlayer),
       windowedPrefetch: !!this.provider.prefetch,
       preloadsAudio: true,
+      maxPreloadParagraphs:
+        this.provider.serialDownload || this.provider.prefetchLimits ? 3 : undefined,
     };
   }
 

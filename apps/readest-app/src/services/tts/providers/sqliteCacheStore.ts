@@ -200,6 +200,11 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         await this.#db
           .execute('ALTER TABLE packs ADD COLUMN keys_fingerprint TEXT')
           .catch(() => {});
+        // Additive migration so multiple voices can pack and report status
+        // independently for the same section.
+        await this.#db
+          .execute("ALTER TABLE packs ADD COLUMN voice TEXT NOT NULL DEFAULT ''")
+          .catch(() => {});
         // PR-build compatibility: the first queue draft represented completed
         // pins as active=0 and had no independent completed flag.
         let migratedLegacyPins = false;
@@ -623,9 +628,6 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
     >(
       `SELECT m.section, m.fingerprint FROM manifests m
         WHERE NOT EXISTS (
-          SELECT 1 FROM packs p
-           WHERE p.section = m.section AND p.fingerprint = m.fingerprint)
-          AND NOT EXISTS (
           SELECT 1 FROM manifest_marks mm WHERE mm.section = m.section AND mm.key IS NULL)
           AND NOT EXISTS (
           SELECT 1 FROM manifest_marks mm
@@ -649,14 +651,15 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
       [section],
     );
     const covered = await this.#db.select<DatabaseRow & { id: number }>(
-      'SELECT id FROM packs WHERE keys_fingerprint = ?',
-      [md5(JSON.stringify(markKeys.map((row) => row.key)))],
+      'SELECT id FROM packs WHERE section = ? AND keys_fingerprint = ?',
+      [section, md5(JSON.stringify(markKeys.map((row) => row.key)))],
     );
     if (covered.length) return false;
 
     const rows = await this.#db.select<
       DatabaseRow & {
         key: string;
+        voice: string;
         audio: unknown;
         boundaries: string;
         duration_ms: number | null;
@@ -665,13 +668,15 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         pack_length: number | null;
       }
     >(
-      `SELECT mm.key, e.audio, e.boundaries, e.duration_ms,
+      `SELECT mm.key, e.voice, e.audio, e.boundaries, e.duration_ms,
               e.pack_id, e.pack_offset, e.pack_length
          FROM manifest_marks mm
          JOIN entries e ON e.key = mm.key
         WHERE mm.section = ? ORDER BY mm.ordinal ASC`,
       [section],
     );
+    const distinctVoices = new Set(rows.map((row) => row.voice).filter((v) => v.length > 0));
+    const packVoice = distinctVoices.size === 1 ? [...distinctVoices][0]! : '';
     // Concatenate in reading order; a repeated sentence appears at each of
     // its positions (the pack doubles as a playable section MP3), while the
     // entry row points at the first occurrence.
@@ -733,7 +738,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
       totalSize,
       entries: sidecarEntries,
     };
-    return this.#adoptPack(merged, sidecar, fingerprint);
+    return this.#adoptPack(merged, sidecar, fingerprint, packVoice);
   }
 
   // Write the pack + sidecar files and flip/insert the entry rows in one
@@ -743,6 +748,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
     merged: Uint8Array,
     sidecar: TTSPackSidecar,
     manifestFingerprint: string,
+    packVoice = '',
   ): Promise<boolean> {
     const packFs = this.#packFs!;
     const finalName = `${sidecar.section}-${sidecar.keysFingerprint.slice(0, 8)}.mp3`;
@@ -778,8 +784,8 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
       await this.#db.execute('BEGIN');
       await this.#db.execute(
         `INSERT INTO packs
-           (section, fingerprint, keys_fingerprint, path, size, created_at, accessed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+           (section, fingerprint, keys_fingerprint, path, size, created_at, accessed_at, voice)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           sidecar.section,
           manifestFingerprint,
@@ -788,6 +794,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
           sidecar.totalSize,
           timestamp,
           timestamp,
+          packVoice,
         ],
       );
       const packIds = await this.#db.select<DatabaseRow & { id: number }>(
@@ -880,7 +887,9 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
   // Per-section download status for the podcast UI. `recorded` is the count
   // of manifest sentences that have a cached key; `total` is the manifest
   // size; `packed` means the whole section compacted into a pack file.
-  async getSectionStatuses(): Promise<
+  async getSectionStatuses(
+    voice?: string,
+  ): Promise<
     Map<
       number,
       { total: number; recorded: number; packed: boolean; pinned: boolean; active: boolean }
@@ -902,19 +911,37 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         pinned: false,
         active: false,
       });
-    const recorded = await this.#db.select<DatabaseRow & { section: number; recorded: number }>(
-      `SELECT mm.section, COUNT(*) AS recorded FROM manifest_marks mm
-         JOIN entries e ON e.key = mm.key
-        GROUP BY mm.section`,
-    );
+    const recorded = voice
+      ? await this.#db.select<DatabaseRow & { section: number; recorded: number }>(
+          `SELECT mm.section, COUNT(*) AS recorded FROM manifest_marks mm
+             JOIN entries e ON e.key = mm.key
+            WHERE e.voice = ? AND (e.audio IS NOT NULL OR e.pack_id IS NOT NULL)
+            GROUP BY mm.section`,
+          [voice],
+        )
+      : await this.#db.select<DatabaseRow & { section: number; recorded: number }>(
+          `SELECT mm.section, COUNT(*) AS recorded FROM manifest_marks mm
+             JOIN entries e ON e.key = mm.key
+            GROUP BY mm.section`,
+        );
     for (const row of recorded) {
       const entry = out.get(row.section);
       if (entry) entry.recorded = row.recorded;
     }
-    const packed = await this.#db.select<DatabaseRow & { section: number }>(
-      `SELECT DISTINCT p.section FROM packs p
-        JOIN manifests m ON m.section = p.section AND ${CURRENT_PACK_PREDICATE}`,
-    );
+    const packed = voice
+      ? await this.#db.select<DatabaseRow & { section: number }>(
+          `SELECT DISTINCT p.section FROM packs p
+            JOIN manifests m ON m.section = p.section AND ${CURRENT_PACK_PREDICATE}
+           WHERE p.size = 0 OR p.voice = ?
+              OR (p.voice = '' AND EXISTS (
+                SELECT 1 FROM entries e WHERE e.pack_id = p.id AND e.voice = ?
+              ))`,
+          [voice, voice],
+        )
+      : await this.#db.select<DatabaseRow & { section: number }>(
+          `SELECT DISTINCT p.section FROM packs p
+            JOIN manifests m ON m.section = p.section AND ${CURRENT_PACK_PREDICATE}`,
+        );
     for (const row of packed) {
       const entry = out.get(row.section) ?? {
         total: 0,
@@ -924,6 +951,9 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         active: false,
       };
       entry.packed = true;
+      if (voice && entry.total > 0) {
+        entry.recorded = Math.max(entry.recorded, entry.total);
+      }
       out.set(row.section, entry);
     }
     const pins = await this.#db.select<
@@ -937,7 +967,7 @@ export class SqliteTTSCacheStore implements TTSCacheStore {
         pinned: false,
         active: false,
       };
-      entry.pinned = row.pinned === 1;
+      entry.pinned = voice ? row.pinned === 1 && entry.packed : row.pinned === 1;
       entry.active = row.active > 0;
       out.set(row.section, entry);
     }

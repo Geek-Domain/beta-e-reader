@@ -58,6 +58,7 @@ export const useTTSDownloads = (
   // chosen: a download started earlier would use the default engine.
   clientsReady: boolean,
   activeSectionIndex: number | null = null,
+  activeVoiceId?: string,
 ): UseTTSDownloadsResult => {
   const _ = useTranslation();
   const getBookData = useBookDataStore((s) => s.getBookData);
@@ -148,6 +149,19 @@ export const useTTSDownloads = (
     if (isOpen) void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, itemSnapshot]);
+
+  // Offline download status is scoped per voice: switching voices refreshes
+  // badges immediately and lets auto-queue prepare the newly selected voice.
+  const prevVoiceRef = useRef<string | undefined>(activeVoiceId);
+  useEffect(() => {
+    if (!clientsReady) return;
+    if (prevVoiceRef.current === activeVoiceId) return;
+    prevVoiceRef.current = activeVoiceId;
+    if (!userCancelledRef.current) {
+      autoQueuedBookRef.current = null;
+    }
+    void refresh();
+  }, [activeVoiceId, clientsReady, refresh]);
 
   // In Building Hub, automatically pre-render missing chapters starting from
   // the current chapter forward once the book and voice clients are ready.

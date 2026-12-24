@@ -5,7 +5,7 @@ import type {
   TTSLane,
 } from './types';
 
-export type SchedulerPriority = 0 | 1 | 2; // 0 = live, 1 = foreground prefetch, 2 = background prefetch
+export type SchedulerPriority = 0 | 1 | 2 | 3; // 0 = live, 1 = foreground prefetch, 2 = background preload, 3 = chapter download
 
 export interface LocalSpeechSchedulerOptions {
   invoke: (req: SpeechSynthesisRequest, signal: AbortSignal) => Promise<SpeechSynthesisResult>;
@@ -112,8 +112,23 @@ export class LocalSpeechScheduler {
 
       const entry = this.#createEntry(key, req, priority, signal, lifecycle, options?.onDelivered);
       this.#entries.set(key, entry);
+      if (this.#active && this.#active.priority === 3) {
+        this.#active.jobAbort.abort();
+      }
       this.#pump();
     }
+  }
+
+  promote(req: Pick<SpeechSynthesisRequest, 'voice' | 'lang' | 'text'>): void {
+    const key = this.#cacheKey(req);
+    const existing = this.#entries.get(key);
+    if (existing && existing.priority > 0) {
+      existing.priority = 0;
+    }
+    if (this.#active && this.#active.priority >= 2 && this.#active.key !== key) {
+      this.#active.jobAbort.abort();
+    }
+    this.#pump();
   }
 
   async synthesize(
@@ -127,7 +142,9 @@ export class LocalSpeechScheduler {
 
     const key = this.#cacheKey(req);
     const existing = this.#entries.get(key);
-    const isPrefetchFill = options?.background !== undefined || options?.onDelivered !== undefined;
+    const isDownload = options?.lane === 'download';
+    const isPrefetchFill =
+      !isDownload && (options?.background !== undefined || options?.onDelivered !== undefined);
 
     if (isPrefetchFill) {
       if (!existing) throw createAbortError();
@@ -137,11 +154,33 @@ export class LocalSpeechScheduler {
       return copyResult(result);
     }
 
+    if (isDownload) {
+      if (existing) {
+        const result = await this.#awaitWithAbort(existing.promise, signal, lifecycle);
+        if (signal.aborted || lifecycle.aborted) throw createAbortError();
+        if (this.#entries.get(key) === existing) this.#entries.delete(key);
+        return copyResult(result);
+      }
+      const downloadEntry = this.#createEntry(key, req, 3, signal, lifecycle);
+      this.#entries.set(key, downloadEntry);
+      this.#pump();
+      try {
+        const result = await this.#awaitWithAbort(downloadEntry.promise, signal, lifecycle);
+        if (signal.aborted || lifecycle.aborted) throw createAbortError();
+        if (this.#entries.get(key) === downloadEntry) this.#entries.delete(key);
+        return copyResult(result);
+      } catch (err) {
+        if (this.#entries.get(key) === downloadEntry) this.#entries.delete(key);
+        if (signal.aborted || lifecycle.aborted) throw createAbortError();
+        throw err;
+      }
+    }
+
     if (existing) {
       if (existing.state === 'queued') {
         existing.priority = 0;
         existing.signal = signal;
-        if (this.#active && this.#active.priority === 2 && this.#active.key !== key) {
+        if (this.#active && this.#active.priority >= 2 && this.#active.key !== key) {
           this.#active.jobAbort.abort();
         }
         this.#pump();
@@ -163,7 +202,7 @@ export class LocalSpeechScheduler {
       }
     }
 
-    if (this.#active && this.#active.priority === 2) {
+    if (this.#active && this.#active.priority >= 2) {
       this.#active.jobAbort.abort();
     }
 
@@ -252,7 +291,7 @@ export class LocalSpeechScheduler {
   }
 
   #nextQueuedEntry(): ScheduledEntry | null {
-    for (const targetPriority of [0, 1, 2] as const) {
+    for (const targetPriority of [0, 1, 2, 3] as const) {
       for (const entry of this.#entries.values()) {
         if (entry.state === 'queued' && entry.priority === targetPriority) {
           return entry;
@@ -297,6 +336,17 @@ export class LocalSpeechScheduler {
         jobSignal.aborted ||
         lifecycleSignal.aborted
       ) {
+        if (
+          entry.priority === 3 &&
+          jobSignal.aborted &&
+          !callerSignal.aborted &&
+          !lifecycleSignal.aborted &&
+          this.#entries.get(entry.key) === entry
+        ) {
+          entry.state = 'queued';
+          entry.jobAbort = new AbortController();
+          return;
+        }
         if (this.#entries.get(entry.key) === entry) this.#entries.delete(entry.key);
         entry.reject(createAbortError());
         return;
@@ -305,6 +355,17 @@ export class LocalSpeechScheduler {
       entry.onDelivered?.(entry.req, copyResult(result));
       entry.resolve(result);
     } catch (error) {
+      if (
+        entry.priority === 3 &&
+        jobSignal.aborted &&
+        !callerSignal.aborted &&
+        !lifecycleSignal.aborted &&
+        this.#entries.get(entry.key) === entry
+      ) {
+        entry.state = 'queued';
+        entry.jobAbort = new AbortController();
+        return;
+      }
       if (this.#entries.get(entry.key) === entry) this.#entries.delete(entry.key);
       if (
         combined.signal.aborted ||

@@ -554,4 +554,113 @@ describe('KokoroSpeechProvider and UserSpeechProvider routing', () => {
     await vi.waitFor(() => expect(order).toEqual(['Curr S1.', 'Curr S2.', 'Next Para.']));
     queue[2]!({ audio: makeWavBase64() });
   });
+
+  it('preempts priority-3 downloads for live work and resumes them without rejecting', async () => {
+    const events: string[] = [];
+    const pending = new Map<string, (v: { audio: string }) => void>();
+
+    invokeMock.mockImplementation((_cmd, { payload }) => {
+      if (payload.action === 'kokoro_status')
+        return Promise.resolve({ supported: true, installed: true });
+      if (payload.action === 'supertonic_status' || payload.action === 'status')
+        return Promise.resolve({ supported: false, installed: false, profiles: [] });
+      if (payload.action === 'cancel') {
+        events.push(`cancel:${payload.requestId}`);
+        return Promise.resolve(undefined);
+      }
+      if (payload.action === 'kokoro_synthesize') {
+        events.push(`synth:${payload.text}`);
+        return new Promise<{ audio: string }>((resolve) => {
+          pending.set(payload.text, resolve);
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const provider = new KokoroSpeechProvider();
+    await provider.init();
+    const signal = new AbortController().signal;
+
+    const dlPromise = provider.synthesize(
+      { lang: 'en-US', voice: 'kokoro:3', text: 'Download ch.', pitch: 1 },
+      signal,
+      { lane: 'download' },
+    );
+    await vi.waitFor(() => expect(events).toContain('synth:Download ch.'));
+
+    const livePromise = provider.synthesize(
+      { lang: 'en-US', voice: 'kokoro:3', text: 'Live urgent.', pitch: 1 },
+      signal,
+    );
+    await vi.waitFor(() => expect(events.some((e) => e.startsWith('cancel:'))).toBe(true));
+    // First download call resolves after preemption, leaving the download re-queued.
+    const firstDownloadResolve = pending.get('Download ch.')!;
+    pending.delete('Download ch.');
+    firstDownloadResolve({ audio: makeWavBase64() });
+
+    await vi.waitFor(() => expect(events).toContain('synth:Live urgent.'));
+    pending.get('Live urgent.')!({ audio: makeWavBase64() });
+    await expect(livePromise).resolves.toMatchObject({ boundaries: [] });
+
+    // Download resumes automatically once live work finishes.
+    await vi.waitFor(() => expect(pending.has('Download ch.')).toBe(true));
+    pending.get('Download ch.')!({ audio: makeWavBase64() });
+    await expect(dlPromise).resolves.toMatchObject({ boundaries: [] });
+  });
+
+  it('promotes queued background work to live priority and exposes UserSpeechProvider prefetchLimits', async () => {
+    const events: string[] = [];
+    const pending = new Map<string, (v: { audio: string }) => void>();
+
+    invokeMock.mockImplementation((_cmd, { payload }) => {
+      if (payload.action === 'kokoro_status')
+        return Promise.resolve({ supported: true, installed: true });
+      if (payload.action === 'supertonic_status' || payload.action === 'status')
+        return Promise.resolve({ supported: false, installed: false, profiles: [] });
+      if (payload.action === 'cancel') {
+        events.push(`cancel:${payload.requestId}`);
+        return Promise.resolve(undefined);
+      }
+      if (payload.action === 'kokoro_synthesize') {
+        events.push(`synth:${payload.text}`);
+        return new Promise<{ audio: string }>((resolve) => {
+          pending.set(payload.text, resolve);
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const userProvider = new UserSpeechProvider(
+      () => [],
+      async () => true,
+    );
+    expect(userProvider.prefetchLimits).toEqual({ maxForeground: 3, maxBackground: 2 });
+
+    await userProvider.init();
+    const signal = new AbortController().signal;
+    const dl = userProvider.synthesize(
+      { lang: 'en-US', voice: 'kokoro:3', text: 'Bg download.', pitch: 1 },
+      signal,
+      { lane: 'download' },
+    );
+    await vi.waitFor(() => expect(events).toContain('synth:Bg download.'));
+
+    userProvider.prefetch(
+      [{ lang: 'en-US', voice: 'kokoro:3', text: 'Queued bg.', pitch: 1 }],
+      'listen',
+      signal,
+      { background: true },
+    );
+    userProvider.promote({ lang: 'en-US', voice: 'kokoro:3', text: 'Queued bg.', pitch: 1 });
+    await vi.waitFor(() => expect(events.some((e) => e.startsWith('cancel:'))).toBe(true));
+    const dlFirst = pending.get('Bg download.')!;
+    pending.delete('Bg download.');
+    dlFirst({ audio: makeWavBase64() });
+
+    await vi.waitFor(() => expect(events).toContain('synth:Queued bg.'));
+    pending.get('Queued bg.')!({ audio: makeWavBase64() });
+    await vi.waitFor(() => expect(pending.has('Bg download.')).toBe(true));
+    pending.get('Bg download.')!({ audio: makeWavBase64() });
+    await expect(dl).resolves.toMatchObject({ boundaries: [] });
+  });
 });

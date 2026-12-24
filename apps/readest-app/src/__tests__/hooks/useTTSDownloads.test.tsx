@@ -332,4 +332,17 @@ describe('useTTSDownloads', () => {
     expect(controller.getSectionCacheStatuses).toHaveBeenCalledTimes(1);
     expect(result.current.clearing).toBe(false);
   });
+
+  test('refreshes section statuses when the active voice changes', async () => {
+    const controller = makeController(() => new Map());
+    const getController = () => controller;
+    const { rerender } = renderHook(
+      ({ voice }) => useTTSDownloads('bookhash', getController, true, true, 0, voice),
+      { initialProps: { voice: 'en-US-Andrew' } },
+    );
+    await waitFor(() => expect(controller.getSectionCacheStatuses).toHaveBeenCalledTimes(2));
+
+    rerender({ voice: 'kokoro:3' });
+    await waitFor(() => expect(controller.getSectionCacheStatuses).toHaveBeenCalledTimes(3));
+  });
 });

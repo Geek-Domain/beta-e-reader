@@ -54,7 +54,9 @@ export interface TTSCacheStore {
   // Returns the pack count (SqliteTTSCacheStore) or void (BookTTSCacheStore).
   compact?(): Promise<number | void>;
   // Per-section download status + total size, for the podcast UI.
-  getSectionStatuses?(): Promise<
+  getSectionStatuses?(
+    voice?: string,
+  ): Promise<
     Map<
       number,
       { total: number; recorded: number; packed: boolean; pinned: boolean; active: boolean }
@@ -173,12 +175,11 @@ export class CachingProvider implements SpeechProvider {
     lane: TTSLane,
     signal: AbortSignal,
     options?: PrefetchOptions,
-  ): void {
+  ): Promise<void> {
     if (this.#inner.cacheable === false) {
-      this.#inner.prefetch?.(reqs, lane, signal, options);
-      return;
+      return Promise.resolve(this.#inner.prefetch?.(reqs, lane, signal, options));
     }
-    void this.#prefetchUncached(reqs, lane, signal, options);
+    return this.#prefetchUncached(reqs, lane, signal, options);
   }
 
   async #prefetchUncached(
@@ -189,15 +190,19 @@ export class CachingProvider implements SpeechProvider {
   ): Promise<void> {
     const uncached: SpeechSynthesisRequest[] = [];
     const toFill: SpeechSynthesisRequest[] = [];
-    // A caller that needs no cached audio back (a download) checks the whole
-    // batch in one lookup instead of reading each sentence.
-    const cachedKeys =
-      this.#store.cachedKeys && !options?.onDelivered
-        ? await this.#store
-            .cachedKeys(reqs.map((req) => this.#key(req)))
-            .catch(() => new Set<string>()) // Unreadable store: treat as uncached.
-        : null;
-    for (const req of reqs) {
+    const fillLimit = options?.background
+      ? this.#inner.prefetchLimits?.maxBackground
+      : this.#inner.prefetchLimits?.maxForeground;
+    // Check the whole batch in one lookup instead of reading every cached
+    // sentence blob from SQLite; only load the first cached sentence when
+    // onDelivered needs it to prepare the opening chunk ahead.
+    const cachedKeys = this.#store.cachedKeys
+      ? await this.#store
+          .cachedKeys(reqs.map((req) => this.#key(req)))
+          .catch(() => new Set<string>()) // Unreadable store: treat as uncached.
+      : null;
+    for (let i = 0; i < reqs.length; i++) {
+      const req = reqs[i]!;
       const key = this.#key(req);
       // Already being filled: still forwarded, so the provider can raise a
       // preload's priority once its paragraph starts.
@@ -206,7 +211,20 @@ export class CachingProvider implements SpeechProvider {
         continue;
       }
       if (cachedKeys) {
-        if (this.#recent.has(key) || cachedKeys.has(key)) continue;
+        if (this.#recent.has(key) || cachedKeys.has(key)) {
+          if (i === 0 && options?.onDelivered) {
+            try {
+              const cached = this.#recent.get(key) ?? (await this.#store.get(key));
+              if (cached) {
+                this.#remember(key, cached);
+                options.onDelivered(req, { audio: cached.audio, boundaries: cached.boundaries });
+              }
+            } catch {
+              // Unreadable store: skip prepare-ahead for this cached entry.
+            }
+          }
+          continue;
+        }
       } else {
         try {
           const cached = this.#recent.get(key) ?? (await this.#store.get(key));
@@ -219,6 +237,7 @@ export class CachingProvider implements SpeechProvider {
           // Unreadable store: treat as uncached.
         }
       }
+      if (fillLimit !== undefined && toFill.length >= fillLimit) break;
       uncached.push(req);
       toFill.push(req);
     }
@@ -229,6 +248,10 @@ export class CachingProvider implements SpeechProvider {
     for (const req of toFill) {
       this.synthesize(req, signal, options).catch(() => {});
     }
+  }
+
+  promote(req: SpeechSynthesisRequest): void {
+    this.#inner.promote?.(req);
   }
 
   async synthesize(
@@ -242,6 +265,9 @@ export class CachingProvider implements SpeechProvider {
     const key = this.#key(req);
     const pending = this.#inflight.get(key);
     if (pending) {
+      if (!options?.background && !options?.onDelivered && options?.lane !== 'download') {
+        this.#inner.promote?.(req);
+      }
       // Joiners get their own buffer: decodeAudioData detaches its input.
       return pending.then((result) => ({ ...result, audio: result.audio.slice(0) }));
     }
@@ -376,13 +402,15 @@ export class CachingProvider implements SpeechProvider {
     await this.#store.compact?.();
   }
 
-  async getSectionStatuses(): Promise<
+  async getSectionStatuses(
+    voice?: string,
+  ): Promise<
     Map<
       number,
       { total: number; recorded: number; packed: boolean; pinned: boolean; active: boolean }
     >
   > {
-    return (await this.#store.getSectionStatuses?.()) ?? new Map();
+    return (await this.#store.getSectionStatuses?.(voice)) ?? new Map();
   }
 
   async getSectionDurations(section: number, voice: string): Promise<Map<number, number>> {
