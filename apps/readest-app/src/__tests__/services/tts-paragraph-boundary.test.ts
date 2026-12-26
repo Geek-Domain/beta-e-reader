@@ -29,8 +29,12 @@ vi.spyOn(console, 'log').mockImplementation(() => {});
 
 const DECODE_SEC = 0.5;
 const GAP_SEC = 0.2;
+const yieldTurn = () =>
+  new Promise<void>((r) =>
+    typeof setImmediate === 'function' ? setImmediate(r) : setTimeout(r, 0),
+  );
 const flush = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < 20; i++) await yieldTurn();
 };
 
 // The audio carries its sentence's text, so the fake decoder can record which
@@ -77,7 +81,6 @@ describe('first sentences prepared ahead', () => {
   // `held` sentences arrive only when released; requests for one share its
   // audio, as a windowed provider shares one synthesis between them.
   const makeClient = async (windowed = false, held = new Map<string, Promise<void>>()) => {
-    await import('@/services/tts/EdgeTTSClient');
     const { BufferedTTSClient } = await import('@/services/tts/BufferedTTSClient');
     const synthesize = async (req: { text: string }): Promise<SpeechSynthesisResult> => {
       await held.get(req.text);
@@ -172,25 +175,33 @@ describe('first sentences prepared ahead', () => {
     const short = (p: string) => [{ name: `${p}0`, text: `Short ${p}.`, language: 'en' }];
     const paragraphs = [long('A', 6), short('B'), short('C'), short('D'), short('E'), long('F', 6)];
     let ctx: FakeAudioContext | undefined;
-    for (let p = 0; p < paragraphs.length; p++) {
-      const session = await speak(paragraphs[p]!);
-      if (!ctx) {
-        await flush();
-        ctx = FakeAudioContext.instances.at(-1)!;
-        decodeSec = DECODE_SEC;
-      }
-      let preloaded = false;
-      for (let step = 0; step < 2000 && !session.codes.includes('end'); step++) {
-        if (!preloaded && session.codes.length > 0) {
-          preloaded = true;
-          void (async () => {
-            for (const next of paragraphs.slice(p + 1, p + 5)) await run(next, true).done;
-          })();
+    let aborted = false;
+    try {
+      for (let p = 0; p < paragraphs.length; p++) {
+        const session = await speak(paragraphs[p]!);
+        if (!ctx) {
+          await flush();
+          ctx = FakeAudioContext.instances.at(-1)!;
+          decodeSec = DECODE_SEC;
         }
-        await ctx.advanceTo(ctx.currentTime + 0.05);
-        await flush();
+        let preloaded = false;
+        for (let step = 0; step < 2000 && !session.codes.includes('end'); step++) {
+          if (!preloaded && session.codes.length > 0) {
+            preloaded = true;
+            void (async () => {
+              for (const next of paragraphs.slice(p + 1, p + 5)) {
+                if (aborted) return;
+                await run(next, true).done;
+              }
+            })();
+          }
+          await ctx.advanceTo(ctx.currentTime + 0.05);
+          await flush();
+        }
+        await session.done;
       }
-      await session.done;
+    } finally {
+      aborted = true;
     }
     const played = ctx!.sources
       .filter((s) => s.startedAt !== null && s.endedFired)

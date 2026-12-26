@@ -752,8 +752,8 @@ export const getDirection = (doc: Document) => {
  * choice to us, and there the document decides.
  *
  * A writing mode the reader picked in Settings stays above all of it: it is an
- * explicit instruction, and `vertical-rl` reads right-to-left by definition,
- * whatever the book's spine says.
+ * explicit instruction, so `vertical-rl` / `horizontal-rl` read right-to-left
+ * and `horizontal-tb` forces left-to-right, whatever the book's spine says.
  */
 export const getPageProgressionRTL = (
   writingMode: string,

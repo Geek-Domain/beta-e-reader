@@ -35,8 +35,10 @@ describe('getPageProgressionRTL', () => {
     // Forcing Vertical (RL) on a book whose spine says `ltr` must still page
     // right-to-left: vertical-rl reads that way by definition.
     expect(getPageProgressionRTL('vertical-rl', 'ltr', false)).toBe(true);
-    // The other modes carry no direction of their own, so the book keeps it.
+    // Vertical (LR) carries no horizontal progression of its own, so the book keeps it.
     expect(getPageProgressionRTL('vertical-lr', undefined, false)).toBe(false);
-    expect(getPageProgressionRTL('horizontal-tb', 'rtl', false)).toBe(true);
+    expect(getPageProgressionRTL('vertical-lr', 'rtl', false)).toBe(true);
+    // Explicit Horizontal (TB) forces LTR even when the book spine declares `rtl`.
+    expect(getPageProgressionRTL('horizontal-tb', 'rtl', false)).toBe(false);
   });
 });

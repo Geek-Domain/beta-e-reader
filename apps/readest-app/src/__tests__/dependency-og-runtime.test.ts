@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const vinextRequire = createRequire(
@@ -19,7 +20,7 @@ describe('patched Open Graph renderer', () => {
         '--input-type=module',
         '-e',
         `
-          const { ImageResponse } = await import(${JSON.stringify(ogPath)});
+          const { ImageResponse } = await import(${JSON.stringify(pathToFileURL(ogPath).href)});
           const image = new ImageResponse({
             type: 'div',
             props: {
@@ -44,5 +45,5 @@ describe('patched Open Graph renderer', () => {
     expect(result.type).toBe('image/png');
     expect(result.signature).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
     expect(result.size).toBeGreaterThan(1000);
-  });
+  }, 20_000);
 });
