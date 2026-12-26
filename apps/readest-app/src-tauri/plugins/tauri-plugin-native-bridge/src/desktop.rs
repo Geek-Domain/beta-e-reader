@@ -67,6 +67,10 @@ impl<R: Runtime> NativeBridge<R> {
         Err(crate::Error::UnsupportedPlatformError)
     }
 
+    pub fn ocr_pdf_page(&self, _payload: OcrPdfPageRequest) -> crate::Result<OcrPdfPageResponse> {
+        Err(crate::Error::UnsupportedPlatformError)
+    }
+
     pub fn save_image_to_gallery(
         &self,
         _payload: SaveImageToGalleryRequest,

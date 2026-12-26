@@ -3,6 +3,7 @@ const COMMANDS: &[&str] = &[
     "auth_with_custom_tab",
     "copy_uri_to_path",
     "render_pdf_cover",
+    "ocr_pdf_page",
     "save_image_to_gallery",
     "use_background_audio",
     "install_package",

@@ -6,7 +6,7 @@ const bytes = (value: string): number[] => Array.from(new TextEncoder().encode(v
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@/services/environment', () => ({ isTauriAppPlatform: () => true }));
 
-import { tryNativeParsePdf } from '@/utils/tauriPdfBridge';
+import { tryNativeOcrPdfPage, tryNativeParsePdf } from '@/utils/tauriPdfBridge';
 import { getBookDocPageCount } from '@/utils/book';
 
 const XMP = `<?xpacket begin=""?>
@@ -142,5 +142,54 @@ describe('tryNativeParsePdf', () => {
     await expect(
       tryNativeParsePdf('/sdcard/Books/broken.pdf', undefined, 'android'),
     ).rejects.toThrow('Native PDF metadata and cover extraction failed');
+  });
+});
+
+describe('tryNativeOcrPdfPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('invokes ocr_pdf_page on Android Tauri for local and content PDF paths', async () => {
+    invokeMock.mockResolvedValueOnce({
+      text: 'Scanned heading',
+      confidence: 0.89,
+      rotationDeg: 0,
+      columnsDetected: 1,
+      langHint: 'eng',
+    });
+    const res = await tryNativeOcrPdfPage({
+      filePath: '/sdcard/Books/scan.pdf',
+      pageIndex: 5,
+      lang: 'en-US',
+      osPlatform: 'android',
+    });
+    expect(invokeMock).toHaveBeenCalledWith('ocr_pdf_page', {
+      payload: {
+        filePath: '/sdcard/Books/scan.pdf',
+        pageIndex: 5,
+        maxLongEdge: 2200,
+        lang: 'en-US',
+      },
+    });
+    expect(res?.text).toBe('Scanned heading');
+  });
+
+  it('returns null outside Android or for remote/missing paths', async () => {
+    expect(
+      await tryNativeOcrPdfPage({
+        filePath: '/sdcard/Books/scan.pdf',
+        pageIndex: 0,
+        osPlatform: 'windows',
+      }),
+    ).toBeNull();
+    expect(
+      await tryNativeOcrPdfPage({
+        filePath: 'https://example.com/scan.pdf',
+        pageIndex: 0,
+        osPlatform: 'android',
+      }),
+    ).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 });

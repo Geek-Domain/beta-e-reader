@@ -44,6 +44,23 @@ android {
             if (isBuildingHubPlaybackRepair) "src/buildingHubPlaybackRepair/java"
             else "src/buildingHubPreview/java"
         )
+        // Keep the ARM64 preview APK slim by excluding unused ABI slices of Tesseract/Leptonica.
+        packaging {
+            jniLibs.excludes += listOf(
+                "lib/armeabi-v7a/libtesseract.so",
+                "lib/armeabi-v7a/libleptonica.so",
+                "lib/armeabi-v7a/libjpeg.so",
+                "lib/armeabi-v7a/libpngx.so",
+                "lib/x86/libtesseract.so",
+                "lib/x86/libleptonica.so",
+                "lib/x86/libjpeg.so",
+                "lib/x86/libpngx.so",
+                "lib/x86_64/libtesseract.so",
+                "lib/x86_64/libleptonica.so",
+                "lib/x86_64/libjpeg.so",
+                "lib/x86_64/libpngx.so",
+            )
+        }
     }
     if (project.findProperty("penFlavor") == "booxPen") {
         // The BOOX Pen SDK and its mmkv dependency both bundle libc++_shared.

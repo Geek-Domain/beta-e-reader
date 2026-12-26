@@ -114,3 +114,40 @@ export const tryNativeParsePdf = async (
     ),
   };
 };
+
+export interface NativeOcrPdfPageResponse {
+  text: string;
+  confidence: number;
+  rotationDeg: number;
+  columnsDetected: number;
+  langHint: string;
+}
+
+/**
+ * Run offline on-device Tesseract OCR on a PDF page rendered natively via
+ * Android PdfRenderer (immune to dialogs, zoom, and dark-mode filters).
+ * Returns `null` when unavailable (non-Android, web, or missing local path).
+ */
+export const tryNativeOcrPdfPage = async (opts: {
+  filePath?: string;
+  pageIndex: number;
+  maxLongEdge?: number;
+  lang?: string;
+  osPlatform?: OsPlatform;
+}): Promise<NativeOcrPdfPageResponse | null> => {
+  const { filePath, pageIndex, maxLongEdge = 2200, lang, osPlatform } = opts;
+  if (!filePath || !isTauriAppPlatform() || osPlatform !== 'android') {
+    return null;
+  }
+  if (!filePath.startsWith('/') && !filePath.startsWith('content://')) {
+    return null;
+  }
+  return invoke<NativeOcrPdfPageResponse>('ocr_pdf_page', {
+    payload: {
+      filePath,
+      pageIndex: Math.max(0, Math.floor(pageIndex)),
+      maxLongEdge,
+      ...(lang ? { lang } : {}),
+    },
+  });
+};

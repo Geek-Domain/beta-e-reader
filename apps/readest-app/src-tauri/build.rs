@@ -57,6 +57,7 @@ fn main() {
             "extract_mobi_cover_full",
             "parse_pdf_metadata",
             "render_pdf_cover",
+            "ocr_pdf_page",
             "auth_with_safari",
             "start_apple_sign_in",
             "set_traffic_lights",

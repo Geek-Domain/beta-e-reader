@@ -90,6 +90,14 @@ class RenderPdfCoverArgs {
 }
 
 @InvokeArg
+class OcrPdfPageArgs {
+    var filePath: String? = null
+    var pageIndex: Int = 0
+    var maxLongEdge: Int = 2200
+    var lang: String? = null
+}
+
+@InvokeArg
 class MulticastLockArgs {
     var acquire: Boolean = false
 }
@@ -743,6 +751,35 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                 if (isActive) invoke.resolve(result)
             } catch (e: Exception) {
                 if (isActive) invoke.reject(e.message ?: "PDF cover rendering failed")
+            }
+        }
+    }
+
+    @Command
+    fun ocr_pdf_page(invoke: Invoke) {
+        val args = invoke.parseArgs(OcrPdfPageArgs::class.java)
+        pluginScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val filePath = args.filePath ?: throw IllegalArgumentException("filePath is required")
+                    val ocr = OcrPdfEngine.recognizePdfPage(
+                        activity = activity,
+                        filePath = filePath,
+                        pageIndex = args.pageIndex,
+                        maxLongEdge = args.maxLongEdge,
+                        langHint = args.lang,
+                    )
+                    JSObject().apply {
+                        put("text", ocr.text)
+                        put("confidence", ocr.confidence)
+                        put("rotationDeg", ocr.rotationDeg)
+                        put("columnsDetected", ocr.columnsDetected)
+                        put("langHint", ocr.langHint)
+                    }
+                }
+                if (isActive) invoke.resolve(result)
+            } catch (e: Exception) {
+                if (isActive) invoke.reject(e.message ?: "Offline PDF OCR failed")
             }
         }
     }

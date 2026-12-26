@@ -55,6 +55,20 @@ impl<R: Runtime> NativeBridge<R> {
             .run_mobile_plugin("render_pdf_cover", payload)
             .map_err(Into::into)
     }
+
+    pub fn ocr_pdf_page(&self, payload: OcrPdfPageRequest) -> crate::Result<OcrPdfPageResponse> {
+        #[cfg(target_os = "android")]
+        {
+            self.0
+                .run_mobile_plugin("ocr_pdf_page", payload)
+                .map_err(Into::into)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = payload;
+            Err(crate::Error::UnsupportedPlatformError)
+        }
+    }
 }
 
 impl<R: Runtime> NativeBridge<R> {

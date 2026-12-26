@@ -1,3 +1,6 @@
+import type { OsPlatform } from '@/types/system';
+import { tryNativeOcrPdfPage } from '@/utils/tauriPdfBridge';
+
 export interface LocalOcrPageResult {
   bookHash: string;
   pageIndex: number;
@@ -167,6 +170,53 @@ export const localFallbackOcrEngine: LocalOcrEngine = async ({
     langHint: 'en',
   };
 };
+
+/**
+ * Create a local-only OCR engine that delegates to Android's native
+ * PdfRenderer + Tesseract4Android command when a local/content PDF path is
+ * available, falling back cleanly when running on web/desktop or without a path.
+ */
+export function createNativePdfOcrEngine(opts: {
+  resolveFilePath: () => Promise<string | null>;
+  osPlatform?: OsPlatform;
+  langHint?: string;
+  maxLongEdge?: number;
+  fallback?: LocalOcrEngine;
+}): LocalOcrEngine {
+  const {
+    resolveFilePath,
+    osPlatform,
+    langHint,
+    maxLongEdge = 2200,
+    fallback = localFallbackOcrEngine,
+  } = opts;
+  return async (input) => {
+    if (input.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+    input.onProgress(15);
+    const filePath = (await resolveFilePath())?.trim() || undefined;
+    if (input.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+    input.onProgress(40);
+    const native = await tryNativeOcrPdfPage({
+      filePath,
+      pageIndex: input.pageIndex,
+      maxLongEdge,
+      lang: langHint,
+      osPlatform,
+    });
+    if (input.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+    if (!native) {
+      return fallback(input);
+    }
+    input.onProgress(95);
+    return {
+      text: native.text,
+      confidence: native.confidence,
+      rotationDeg: native.rotationDeg,
+      columnsDetected: native.columnsDetected,
+      langHint: native.langHint,
+    };
+  };
+}
 
 export async function runLocalOcr(opts: {
   bookHash: string;

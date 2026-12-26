@@ -47,6 +47,27 @@ pub struct RenderPdfCoverResponse {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OcrPdfPageRequest {
+    pub file_path: String,
+    pub page_index: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_long_edge: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrPdfPageResponse {
+    pub text: String,
+    pub confidence: f64,
+    pub rotation_deg: i32,
+    pub columns_detected: u32,
+    pub lang_hint: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveImageToGalleryRequest {
     /// Absolute path of the source image file on disk.
     pub src_path: String,

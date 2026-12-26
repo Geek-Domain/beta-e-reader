@@ -1,0 +1,4 @@
+-keep class com.googlecode.tesseract.android.** { *; }
+-keep class com.googlecode.leptonica.android.** { *; }
+-keep class com.readest.native_bridge.OcrPdfEngine { *; }
+-keep class com.readest.native_bridge.OcrPdfPageArgs { *; }

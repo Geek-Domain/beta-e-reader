@@ -2,7 +2,7 @@
 
 import clsx from 'clsx';
 import * as React from 'react';
-import { useEffect, Suspense } from 'react';
+import { useEffect, useMemo, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { useEnv } from '@/context/EnvContext';
@@ -10,6 +10,8 @@ import { useTheme } from '@/hooks/useTheme';
 import { useLibrary } from '@/hooks/useLibrary';
 import { useThemeStore } from '@/store/themeStore';
 import { useReaderStore } from '@/store/readerStore';
+import { useBookDataStore } from '@/store/bookDataStore';
+import { useBookProgress } from '@/store/readerProgressStore';
 import { useSidebarStore } from '@/store/sidebarStore';
 import { useNotebookStore } from '@/store/notebookStore';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -29,6 +31,7 @@ import { VocabularyDialog } from '@/components/vocabulary/VocabularyDialog';
 import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import LocalOcrDialog from '@/components/ocr/LocalOcrPanel';
+import { createNativePdfOcrEngine } from '@/services/ocr/localOcr';
 import StudyToolsDialog from '@/components/study/StudyToolsPanel';
 import { ProofreadRulesManager } from './ProofreadRules';
 import { Toast } from '@/components/Toast';
@@ -64,6 +67,54 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
   const { libraryLoaded } = useLibrary();
   const { sideBarBookKey } = useSidebarStore();
   const { hoveredBookKey } = useReaderStore();
+  const bookKeys = useReaderStore((s) => s.bookKeys);
+  const getBookData = useBookDataStore((s) => s.getBookData);
+  const activeBookKey = sideBarBookKey || bookKeys[0] || '';
+  const activeBookData = activeBookKey ? getBookData(activeBookKey) : undefined;
+  const activeProgress = useBookProgress(activeBookKey || null);
+  const fallbackBookHash = ids?.split(',')[0]?.split('-')[0] ?? 'local-book';
+  const activeBookHash = activeBookData?.book?.hash || fallbackBookHash;
+  const activePageIndex = Math.max(0, activeProgress?.section?.current ?? 0);
+  const nativeOcrEngine = useMemo(
+    () =>
+      createNativePdfOcrEngine({
+        resolveFilePath: async () => {
+          const book = activeBookData?.book;
+          if (book && appService?.resolveNativeBookFilePath) {
+            const resolved = await appService.resolveNativeBookFilePath(book).catch(() => null);
+            if (resolved) return resolved;
+          }
+          const loc = (
+            activeBookData?.file as (File & { getNativeLocation?: () => { path: string } }) | null
+          )?.getNativeLocation?.().path;
+          return loc || null;
+        },
+        osPlatform: appService?.osPlatform,
+        langHint: activeBookData?.book?.primaryLanguage,
+      }),
+    [activeBookData?.book, activeBookData?.file, appService],
+  );
+  const handleUseOcrForSpeech = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(clean);
+      if (activeBookData?.book?.primaryLanguage) {
+        utterance.lang = activeBookData.book.primaryLanguage;
+      }
+      window.speechSynthesis.speak(utterance);
+      eventDispatcher.dispatch('toast', {
+        message: 'Reading recognised OCR text aloud.',
+        type: 'info',
+      });
+    } else {
+      eventDispatcher.dispatch('toast', {
+        message: 'Speech playback is unavailable on this device.',
+        type: 'warning',
+      });
+    }
+  };
   const { showSystemUI, dismissSystemUI } = useThemeStore();
   const { acquireBackKeyInterception, releaseBackKeyInterception } = useDeviceControlStore();
   const { isSideBarVisible, isSideBarPinned } = useSidebarStore();
@@ -175,8 +226,10 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
         <KeyboardShortcutsHelp />
         <UpdaterWindow />
         <LocalOcrDialog
-          bookHash={ids?.split(',')[0]?.split('-')[0] ?? 'local-book'}
-          pageIndex={0}
+          bookHash={activeBookHash}
+          pageIndex={activePageIndex}
+          engine={nativeOcrEngine}
+          onUseForSpeech={handleUseOcrForSpeech}
         />
         <StudyToolsDialog
           bookHash={ids?.split(',')[0]?.split('-')[0] ?? 'local-book'}

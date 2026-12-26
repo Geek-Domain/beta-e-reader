@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearBookOcrCache,
+  createNativePdfOcrEngine,
   getOcrPage,
   getOcrTextForSpeech,
   isImageOnlyPage,
@@ -9,6 +10,7 @@ import {
   saveOcrCorrection,
   searchBookOcr,
 } from '@/services/ocr/localOcr';
+import * as tauriPdfBridge from '@/utils/tauriPdfBridge';
 
 describe('localOcr service', () => {
   afterEach(() => {
@@ -80,5 +82,53 @@ describe('localOcr service', () => {
 
     clearBookOcrCache('book-ocr-1');
     expect(getOcrPage('book-ocr-1', 4)).toBeUndefined();
+  });
+
+  it('delegates to native Android PDF OCR when available and falls back cleanly otherwise', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const nativeSpy = vi.spyOn(tauriPdfBridge, 'tryNativeOcrPdfPage').mockResolvedValueOnce({
+      text: 'Recognised offline text',
+      confidence: 0.92,
+      rotationDeg: 0,
+      columnsDetected: 1,
+      langHint: 'eng',
+    });
+
+    const progress: number[] = [];
+    const engine = createNativePdfOcrEngine({
+      resolveFilePath: async () => '/storage/emulated/0/Books/scan.pdf',
+      osPlatform: 'android',
+      langHint: 'en-US',
+    });
+    const out = await runLocalOcr({
+      bookHash: 'book-ocr-1',
+      pageIndex: 3,
+      signal: new AbortController().signal,
+      onProgress: (p) => progress.push(p),
+      engine,
+    });
+    expect(nativeSpy).toHaveBeenCalledWith({
+      filePath: '/storage/emulated/0/Books/scan.pdf',
+      pageIndex: 3,
+      maxLongEdge: 2200,
+      lang: 'en-US',
+      osPlatform: 'android',
+    });
+    expect(out.text).toBe('Recognised offline text');
+    expect(out.uncertain).toBe(false);
+    expect(progress).toContain(100);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    nativeSpy.mockResolvedValueOnce(null);
+    const fallbackOut = await runLocalOcr({
+      bookHash: 'book-ocr-1',
+      pageIndex: 1,
+      pageImageAltText: 'Fallback alt',
+      signal: new AbortController().signal,
+      engine,
+    });
+    expect(fallbackOut.text).toBe('Fallback alt');
+    vi.unstubAllGlobals();
   });
 });

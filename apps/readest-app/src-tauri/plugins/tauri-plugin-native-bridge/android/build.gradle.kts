@@ -54,6 +54,10 @@ android {
     }
 }
 
+repositories {
+    maven { url = uri("https://jitpack.io") }
+}
+
 // Default builds never declare (or contact) the BOOX repository. The app
 // module declares it too, as consumers resolve with their own repositories.
 if (findProperty("penFlavor") == "booxPen") {
@@ -82,6 +86,7 @@ dependencies {
     // in production and the API is stable.
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("androidx.media:media:1.7.1")
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
