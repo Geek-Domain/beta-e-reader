@@ -5,6 +5,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { getEnabledCustomTTSServices } from '@/store/customTTSStore';
 import type { TTSVoice, TTSVoicesGroup } from '@/services/tts/types';
 import {
+  formatVoicePreviewError,
   playVoicePreview,
   primeVoicePreview,
   READEST_TTS_ENGINE,
@@ -67,17 +68,9 @@ export const useVoicePreview = (getText: (voice: TTSVoice) => { text: string; la
         );
       } catch (error) {
         if (controller.signal.aborted) return;
-        const code = error instanceof Error ? error.message : '';
         eventDispatcher.dispatch('toast', {
           type: 'error',
-          message:
-            code === 'DAILY_QUOTA_EXCEEDED'
-              ? _("You have used today's voice previews. Try again tomorrow")
-              : code === 'NOT_AUTHENTICATED'
-                ? _('Please log in to use advanced TTS features')
-                : code === 'BUSY'
-                  ? _('Voices are busy right now. Try again in a moment')
-                  : _("Couldn't play this voice"),
+          message: _(formatVoicePreviewError(error, group.engine)),
         });
       } finally {
         if (abortRef.current === controller) {

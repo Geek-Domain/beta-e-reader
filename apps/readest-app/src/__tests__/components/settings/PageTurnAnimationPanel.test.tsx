@@ -137,4 +137,47 @@ describe('PageTurnAnimationPanel', () => {
     );
     expect(mocks.applyPageTurnAttributes).toHaveBeenCalled();
   });
+
+  it('shows active book direction and resets RTL books to LTR', async () => {
+    mocks.viewSettings = {
+      animated: true,
+      pageTurnStyle: 'slide',
+      reverseSwipeDirection: false,
+      rtl: true,
+      isEink: false,
+    };
+    const onSync = vi.fn();
+    render(<PageTurnAnimationPanel bookKey='book-rtl' onBack={vi.fn()} onSync={onSync} />);
+
+    expect(
+      screen.getByText(/Active book direction: RTL · Left-to-right = Next page/i),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Reset Book Direction to LTR/i }));
+    await waitFor(() =>
+      expect(mocks.saveViewSettings).toHaveBeenCalledWith(
+        {},
+        'book-rtl',
+        'writingMode',
+        'horizontal-tb',
+        true,
+        false,
+      ),
+    );
+    expect(mocks.viewSettings.rtl).toBe(false);
+    expect(onSync).toHaveBeenCalledWith({
+      animated: true,
+      pageTurnStyle: 'slide',
+      reverseSwipeDirection: false,
+    });
+  });
+
+  it('hides Reset Book Direction button for LTR books', () => {
+    render(<PageTurnAnimationPanel bookKey='book-ltr' onBack={vi.fn()} />);
+
+    expect(
+      screen.getByText(/Active book direction: LTR · Right-to-left = Next page/i),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Reset Book Direction to LTR/i })).toBeNull();
+  });
 });

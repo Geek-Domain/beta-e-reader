@@ -1255,7 +1255,11 @@ export async function loadBookConfig(
     if (await fs.exists(getConfigFilename(book), 'Books')) {
       str = (await fs.readFile(getConfigFilename(book), 'Books', 'text')) as string;
     }
-    return deserializeConfig(str, globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
+    const loaded = deserializeConfig(str, globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
+    if (loaded.viewSettings && 'swipeRightToAdvance' in loaded.viewSettings) {
+      delete (loaded.viewSettings as unknown as Record<string, unknown>)['swipeRightToAdvance'];
+    }
+    return loaded;
   } catch {
     return deserializeConfig('{}', globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
   }

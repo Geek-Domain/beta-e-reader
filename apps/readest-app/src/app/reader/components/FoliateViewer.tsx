@@ -564,8 +564,14 @@ const FoliateViewer: React.FC<{
       const primaryLang = bookData.book?.primaryLanguage || '';
       const primaryDir = primaryLang ? getDirFromLanguage(primaryLang) : 'auto';
       const uiRtl = !primaryLang || primaryDir === 'rtl' ? getDirFromUILanguage() === 'rtl' : false;
-      const documentRtl = writingDir?.rtl || uiRtl || false;
-      const newRtl = getPageProgressionRTL(viewSettings.writingMode, bookDoc.dir, documentRtl);
+      const isNonRtlPdf =
+        bookData.book?.format === 'PDF' &&
+        viewSettings.writingMode === 'auto' &&
+        primaryLang !== '' &&
+        primaryDir !== 'rtl';
+      const effectiveBookDir = isNonRtlPdf ? 'ltr' : bookDoc.dir;
+      const documentRtl = isNonRtlPdf ? false : writingDir?.rtl || uiRtl || false;
+      const newRtl = getPageProgressionRTL(viewSettings.writingMode, effectiveBookDir, documentRtl);
       if (viewSettings.vertical !== newVertical || viewSettings.rtl !== newRtl) {
         viewSettings.vertical = newVertical;
         viewSettings.rtl = newRtl;

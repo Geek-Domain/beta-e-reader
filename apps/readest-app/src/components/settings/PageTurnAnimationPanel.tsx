@@ -115,6 +115,22 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
     applyImmediate(animated, pageTurnStyle, next);
   };
 
+  const isBookRtl = Boolean(viewSettings.rtl);
+  const forwardRight = isBookRtl !== reverseSwipeDirection;
+
+  const handleResetBookDirectionLtr = async () => {
+    await saveViewSettings(envConfig, bookKey, 'writingMode', 'horizontal-tb', true, false);
+    const view = getView(bookKey);
+    const fresh = getViewSettings(bookKey);
+    if (fresh) {
+      fresh.rtl = false;
+      if (view) {
+        applyPageTurnAttributes(view, { ...fresh, rtl: false }, Boolean(bookData?.isFixedLayout));
+      }
+    }
+    onSync?.({ animated, pageTurnStyle, reverseSwipeDirection });
+  };
+
   const options: Array<{ id: AnimationOptionId; title: string; description: string }> = [
     {
       id: 'slide',
@@ -198,7 +214,7 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
           onChange={() => void handleToggleReverseSwipe()}
           data-setting-id='settings.control.reverseSwipeDirection'
         />
-        <p className='text-base-content/60 px-4 pb-3 pt-1 text-xs'>
+        <p className='text-base-content/60 px-4 pb-2 pt-1 text-xs'>
           {reverseSwipeDirection
             ? _(
                 'Reversed swipe: swipe left-to-right for next page, right-to-left for previous page (flips automatically in RTL).',
@@ -207,6 +223,24 @@ const PageTurnAnimationPanel: React.FC<PageTurnAnimationPanelProps> = ({
                 'Progressive swipe (default): swipe right-to-left for next page, left-to-right for previous page.',
               )}
         </p>
+        <p className='text-base-content/70 px-4 pb-3 text-xs'>
+          {_(
+            `Active book direction: ${isBookRtl ? 'RTL' : 'LTR'} · ${
+              forwardRight ? 'Left-to-right = Next page' : 'Right-to-left = Next page'
+            }`,
+          )}
+        </p>
+        {isBookRtl && (
+          <div className='px-4 pb-3'>
+            <button
+              type='button'
+              className='btn btn-outline btn-xs'
+              onClick={() => void handleResetBookDirectionLtr()}
+            >
+              {_('Reset Book Direction to LTR')}
+            </button>
+          </div>
+        )}
       </BoxedList>
     </div>
   );

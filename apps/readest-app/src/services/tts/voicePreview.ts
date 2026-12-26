@@ -219,6 +219,47 @@ export const getNativeClient = (): NativeTTSClient => {
 // Plays the preview until it ends or `signal` aborts, calling `onStart` as it
 // becomes audible; throws the engine's error (for Readest Voice, the route's
 // code, e.g. DAILY_QUOTA_EXCEEDED).
+const redactSecrets = (text: string): string =>
+  text
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+/gi, 'Bearer [redacted]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, 'sk-[redacted]');
+
+export const formatVoicePreviewError = (error: unknown, engine?: string): string => {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  const code = raw.trim();
+  if (code === 'DAILY_QUOTA_EXCEEDED') {
+    return "You have used today's voice previews. Try again tomorrow";
+  }
+  if (code === 'NOT_AUTHENTICATED') {
+    return 'Please log in to use advanced TTS features';
+  }
+  if (code === 'BUSY') {
+    return 'Voices are busy right now. Try again in a moment';
+  }
+  if (engine === CUSTOM_TTS_PROVIDER_ID && code) {
+    const safe = redactSecrets(code);
+    const httpMatch = /^(.+?):\s*HTTP\s+(\d{3})\b/.exec(safe);
+    if (httpMatch) {
+      const service = httpMatch[1]!.trim();
+      const status = Number(httpMatch[2]);
+      if (status === 401 || status === 403) {
+        return `${service}: Missing or invalid API key (HTTP ${status}). Open Custom TTS Services and tap Test.`;
+      }
+      if (status === 429) {
+        return `${service}: API quota or rate limit exceeded (HTTP 429). Check your API billing credits.`;
+      }
+      if (status === 404) {
+        return `${service}: Endpoint or model not found (HTTP 404). Check Base URL and Model.`;
+      }
+      return `${service}: Request failed (HTTP ${status}). Tap Test in Custom TTS Services for details.`;
+    }
+    if (/failed to fetch|network|econnrefused|timed? ?out|unreachable|load failed/i.test(safe)) {
+      return 'Custom TTS service unreachable. Check Base URL and network, then tap Test.';
+    }
+  }
+  return "Couldn't play this voice";
+};
+
 export const playVoicePreview = async (
   preview: VoicePreview,
   signal: AbortSignal,

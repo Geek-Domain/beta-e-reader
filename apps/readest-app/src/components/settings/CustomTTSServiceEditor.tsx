@@ -22,6 +22,7 @@ const BASE_URL_PRESETS = [
   'https://api.openai.com/v1',
   'https://api.siliconflow.cn/v1',
   'http://127.0.0.1:8880/v1',
+  'http://127.0.0.1:20128/v1',
 ];
 
 const MODEL_PRESETS = ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd', 'kokoro'];
@@ -181,6 +182,11 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
             placeholder={_('Optional for local servers')}
             autoComplete='off'
           />
+          <p className='text-base-content/60 text-xs'>
+            {_(
+              'Required for hosted APIs like OpenAI (requires paid API credits); optional for local servers.',
+            )}
+          </p>
         </Field>
         <Field id='tts-model' label={_('Model')}>
           <input
