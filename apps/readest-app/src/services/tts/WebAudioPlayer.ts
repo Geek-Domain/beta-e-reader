@@ -45,6 +45,17 @@ export interface TTSAudioBufferSourceNode {
   stop(when?: number): void;
 }
 
+export interface TTSGainNode {
+  gain: {
+    value: number;
+    setValueAtTime?(value: number, startTime: number): void;
+    linearRampToValueAtTime?(value: number, endTime: number): void;
+    cancelScheduledValues?(startTime: number): void;
+  };
+  connect(destination: unknown): void;
+  disconnect?(): void;
+}
+
 export interface TTSAudioContext {
   readonly currentTime: number;
   readonly outputLatency?: number;
@@ -55,6 +66,7 @@ export interface TTSAudioContext {
   suspend(): Promise<void>;
   close(): Promise<void>;
   createBufferSource(): TTSAudioBufferSourceNode;
+  createGain?(): TTSGainNode;
   createBuffer(numberOfChannels: number, length: number, sampleRate: number): TTSAudioBuffer;
   decodeAudioData(data: ArrayBuffer): Promise<TTSAudioBuffer>;
 }
@@ -209,6 +221,8 @@ export class WebAudioPlayer implements TTSAudioPlayer {
   #createContext: () => TTSAudioContext;
   #usesSharedContext: boolean;
   #ctx: TTSAudioContext | null = null;
+  #masterGain: TTSGainNode | null = null;
+  #volume = 1;
   #generation = 0;
   #session: PlayerSession | null = null;
   #userPaused = false;
@@ -226,11 +240,48 @@ export class WebAudioPlayer implements TTSAudioPlayer {
     if (!this.#ctx) {
       this.#ctx = this.#createContext();
       this.#ctx.onstatechange = () => this.#handleStateChange();
+      this.#masterGain = this.#ctx.createGain?.() ?? null;
+      if (this.#masterGain) {
+        this.#masterGain.gain.value = this.#volume;
+        this.#masterGain.connect(this.#ctx.destination);
+      }
     }
     if (this.#ctx.state !== 'running' && !this.#userPaused) {
       await this.#ctx.resume();
     }
     return this.#ctx;
+  }
+
+  setVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, volume));
+    this.#volume = clamped;
+    const gain = this.#masterGain?.gain;
+    const ctx = this.#ctx;
+    if (!gain) return;
+    if (ctx && gain.cancelScheduledValues && gain.setValueAtTime) {
+      gain.cancelScheduledValues(ctx.currentTime);
+      gain.setValueAtTime(clamped, ctx.currentTime);
+    } else {
+      gain.value = clamped;
+    }
+  }
+
+  fadeVolume(targetVolume: number, durationSec: number): void {
+    const clamped = Math.max(0, Math.min(1, targetVolume));
+    const gain = this.#masterGain?.gain;
+    const ctx = this.#ctx;
+    if (!gain) {
+      this.#volume = clamped;
+      return;
+    }
+    if (durationSec <= 0 || !ctx || !gain.linearRampToValueAtTime || !gain.setValueAtTime) {
+      this.setVolume(clamped);
+      return;
+    }
+    gain.cancelScheduledValues?.(ctx.currentTime);
+    gain.setValueAtTime(gain.value, ctx.currentTime);
+    gain.linearRampToValueAtTime(clamped, ctx.currentTime + durationSec);
+    this.#volume = clamped;
   }
 
   async decode(data: ArrayBuffer): Promise<TTSAudioBuffer> {
@@ -252,6 +303,7 @@ export class WebAudioPlayer implements TTSAudioPlayer {
     // the same deadline on to the one after it.
     const carryOver = this.#carryOverEndTime;
     this.#carryOverEndTime = 0;
+    this.setVolume(1);
     this.#session = {
       generation,
       onEvent,
@@ -272,7 +324,7 @@ export class WebAudioPlayer implements TTSAudioPlayer {
     const start = Math.max(session.nextStartTime, ctx.currentTime + SCHEDULE_SAFETY_SEC);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(ctx.destination);
+    source.connect(this.#masterGain ?? ctx.destination);
     const chunk: ScheduledChunk = {
       index: session.chunks.length,
       source,
@@ -355,6 +407,7 @@ export class WebAudioPlayer implements TTSAudioPlayer {
 
   async resumeContext(): Promise<void> {
     this.#userPaused = false;
+    this.setVolume(1);
     const ctx = this.#ctx;
     if (!ctx) return;
     await ctx.resume();
@@ -400,6 +453,7 @@ export class WebAudioPlayer implements TTSAudioPlayer {
       // stays alive for the whole page (see module comment).
       await this.#ctx.close().catch(() => {});
     }
+    this.#masterGain = null;
     this.#ctx = null;
   }
 

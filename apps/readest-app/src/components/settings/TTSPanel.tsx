@@ -23,6 +23,13 @@ import { getTTSCacheConfig, setTTSCacheConfig } from '@/services/tts/providers/b
 import { TTSUtils } from '@/services/tts/TTSUtils';
 import { loadVoiceLibrary, type VoiceLibrary } from '@/services/tts/voiceLibrary';
 import { classifyDocumentProfile } from '@/services/tts/documentProfile';
+import {
+  AUTO_SKIP_RULE_LABELS,
+  resolveAutoSkipRules,
+  type AutoSkipProfileMode,
+  type AutoSkipRuleKey,
+} from '@/services/tts/sectionSkipProfile';
+import type { SilenceTrimMode } from '@/services/tts/pcm';
 import { getEnabledCustomTTSServices } from '@/store/customTTSStore';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { getVoiceLanguageName } from '@/components/tts/VoiceList';
@@ -77,6 +84,18 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
   const [ttsSkipInlineAnnotations, setTtsSkipInlineAnnotations] = useState(
     viewSettings.ttsSkipInlineAnnotations ?? false,
   );
+  const [ttsAutoSkipProfile, setTtsAutoSkipProfile] = useState<AutoSkipProfileMode>(
+    viewSettings.ttsAutoSkipProfile ?? 'auto',
+  );
+  const [ttsAutoSkipCustomRules, setTtsAutoSkipCustomRules] = useState<
+    Partial<Record<string, boolean>>
+  >(viewSettings.ttsAutoSkipCustomRules ?? {});
+  const [ttsSilenceTrimMode, setTtsSilenceTrimMode] = useState<SilenceTrimMode>(
+    viewSettings.ttsSilenceTrimMode ?? 'off',
+  );
+  const [ttsSleepFadeOut, setTtsSleepFadeOut] = useState<boolean>(
+    viewSettings.ttsSleepFadeOut !== false,
+  );
   const [ttsHighlightStyle, setTtsHighlightStyle] = useState(
     viewSettings.ttsHighlightOptions.style,
   );
@@ -104,7 +123,11 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
         React.SetStateAction<string>
       >,
       ttsSkipInlineAnnotations: setTtsSkipInlineAnnotations,
+      ttsAutoSkipProfile: setTtsAutoSkipProfile as React.Dispatch<React.SetStateAction<string>>,
+      ttsSilenceTrimMode: setTtsSilenceTrimMode as React.Dispatch<React.SetStateAction<string>>,
+      ttsSleepFadeOut: setTtsSleepFadeOut,
     });
+    setTtsAutoSkipCustomRules({});
   };
 
   useEffect(() => {
@@ -298,14 +321,94 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
           />
         )}
         {documentProfile && (
-          <SettingsRow label={_('Smart Reading Profile')}>
-            <span className='text-base-content/70 text-sm'>
-              {documentProfile.type === 'academic'
-                ? _('Academic · citation & range normalization')
-                : _('Novel · continuous prose narration')}
-            </span>
-          </SettingsRow>
+          <>
+            <SettingsRow label={_('Auto-Skip Profile')}>
+              <SettingsSelect
+                value={ttsAutoSkipProfile}
+                ariaLabel={_('Auto-Skip Profile')}
+                onChange={(e) => {
+                  const next = e.target.value as AutoSkipProfileMode;
+                  setTtsAutoSkipProfile(next);
+                  saveViewSettings(envConfig, bookKey, 'ttsAutoSkipProfile', next, false, false);
+                }}
+                options={[
+                  {
+                    value: 'auto',
+                    label:
+                      documentProfile.type === 'academic'
+                        ? _('Auto (Detected: Academic)')
+                        : _('Auto (Detected: Novel)'),
+                  },
+                  { value: 'novel', label: _('Novel') },
+                  { value: 'academic', label: _('Academic') },
+                  { value: 'custom', label: _('Custom') },
+                  { value: 'off', label: _('Off') },
+                ]}
+              />
+            </SettingsRow>
+            {ttsAutoSkipProfile === 'custom' && (
+              <div className='border-base-200 space-y-1.5 border-t px-4 py-3 text-xs'>
+                {(Object.keys(AUTO_SKIP_RULE_LABELS) as AutoSkipRuleKey[]).map((key) => {
+                  const resolved = resolveAutoSkipRules(
+                    'custom',
+                    documentProfile.type,
+                    ttsAutoSkipCustomRules,
+                  );
+                  return (
+                    <label key={key} className='flex cursor-pointer items-center gap-2'>
+                      <input
+                        type='checkbox'
+                        className='checkbox checkbox-xs'
+                        checked={resolved[key]}
+                        onChange={(e) => {
+                          const nextRules = {
+                            ...resolved,
+                            [key]: e.target.checked,
+                          };
+                          setTtsAutoSkipCustomRules(nextRules);
+                          saveViewSettings(
+                            envConfig,
+                            bookKey,
+                            'ttsAutoSkipCustomRules',
+                            nextRules,
+                            false,
+                            false,
+                          );
+                        }}
+                      />
+                      <span>{_(AUTO_SKIP_RULE_LABELS[key])}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
+        <SettingsRow label={_('Silence Trimming')}>
+          <SettingsSelect
+            value={ttsSilenceTrimMode}
+            ariaLabel={_('Silence Trimming')}
+            onChange={(e) => {
+              const next = e.target.value as SilenceTrimMode;
+              setTtsSilenceTrimMode(next);
+              saveViewSettings(envConfig, bookKey, 'ttsSilenceTrimMode', next, false, false);
+            }}
+            options={[
+              { value: 'off', label: _('Normal pauses') },
+              { value: 'gentle', label: _('Gentle trim') },
+              { value: 'podcast', label: _('Podcast tight') },
+            ]}
+          />
+        </SettingsRow>
+        <SettingsSwitchRow
+          label={_('Sleep Timer Fade-Out')}
+          checked={ttsSleepFadeOut}
+          onChange={() => {
+            const next = !ttsSleepFadeOut;
+            setTtsSleepFadeOut(next);
+            saveViewSettings(envConfig, bookKey, 'ttsSleepFadeOut', next, false, false);
+          }}
+        />
         <NavigationRow
           title={_('Voice Library')}
           status={`${getVoiceLanguageName(voiceLang)} · ${defaultVoiceName ?? _('Automatic')}`}

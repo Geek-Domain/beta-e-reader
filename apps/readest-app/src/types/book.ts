@@ -460,6 +460,8 @@ export interface ViewConfig {
   readingRulerStyle: 'band' | 'line';
   readingRulerLineColor: string;
   readingRulerLineThickness: number;
+  pdfReflowMode?: boolean;
+  autoBackgroundOcr?: boolean;
 }
 
 export interface TTSConfig {
@@ -482,6 +484,11 @@ export interface TTSConfig {
   ttsSkipInlineAnnotations: boolean;
   // Sentence-by-sentence Read Aloud: pause after every sentence (#5233).
   ttsPauseAfterSentence: boolean;
+  ttsSilenceTrimMode?: 'off' | 'gentle' | 'podcast';
+  ttsSleepFadeOut?: boolean;
+  ttsCommuteMode?: boolean;
+  ttsAutoSkipProfile?: 'auto' | 'novel' | 'academic' | 'custom' | 'off';
+  ttsAutoSkipCustomRules?: Partial<Record<string, boolean>>;
 }
 
 export interface TranslatorConfig {

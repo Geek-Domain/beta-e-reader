@@ -22,16 +22,73 @@ export interface LocalOcrEngineOutput {
   langHint?: string;
 }
 
-export type LocalOcrEngine = (input: {
+export interface LocalOcrEngineInput {
   bookHash: string;
   pageIndex: number;
   pageImageAltText?: string;
+  langHint?: string;
   signal: AbortSignal;
   onProgress: (percent: number) => void;
-}) => Promise<LocalOcrEngineOutput>;
+}
 
+export type LocalOcrEngine = (input: LocalOcrEngineInput) => Promise<LocalOcrEngineOutput>;
+
+export interface OcrLanguageCatalogItem {
+  code: string;
+  label: string;
+  approxMb: string;
+  bundled?: boolean;
+}
+
+export const OCR_LANGUAGE_CATALOG: OcrLanguageCatalogItem[] = [
+  { code: 'eng', label: 'English', approxMb: '4.1 MB', bundled: true },
+  { code: 'fra', label: 'French', approxMb: '1.1 MB' },
+  { code: 'spa', label: 'Spanish', approxMb: '2.2 MB' },
+  { code: 'deu', label: 'German', approxMb: '1.5 MB' },
+  { code: 'por', label: 'Portuguese', approxMb: '1.9 MB' },
+  { code: 'ita', label: 'Italian', approxMb: '2.7 MB' },
+  { code: 'ara', label: 'Arabic', approxMb: '1.4 MB' },
+  { code: 'chi_sim', label: 'Chinese (Simplified)', approxMb: '2.5 MB' },
+  { code: 'jpn', label: 'Japanese', approxMb: '2.5 MB' },
+  { code: 'kor', label: 'Korean', approxMb: '1.7 MB' },
+  { code: 'rus', label: 'Russian', approxMb: '3.7 MB' },
+  { code: 'nld', label: 'Dutch', approxMb: '2.9 MB' },
+  { code: 'pol', label: 'Polish', approxMb: '3.0 MB' },
+  { code: 'tur', label: 'Turkish', approxMb: '2.7 MB' },
+  { code: 'hin', label: 'Hindi', approxMb: '1.1 MB' },
+  { code: 'vie', label: 'Vietnamese', approxMb: '0.5 MB' },
+  { code: 'ukr', label: 'Ukrainian', approxMb: '3.3 MB' },
+  { code: 'swe', label: 'Swedish', approxMb: '2.4 MB' },
+  { code: 'yor', label: 'Yoruba', approxMb: '0.9 MB' },
+  { code: 'ibo', label: 'Igbo', approxMb: '0.8 MB' },
+  { code: 'hau', label: 'Hausa', approxMb: '0.8 MB' },
+];
+
+export const OCR_UPDATED_EVENT = 'beta-ocr-updated';
 export const UNCERTAIN_OCR_CONFIDENCE = 0.72;
 const OCR_STORAGE_PREFIX = 'beta-e-reader:local-ocr:v1:';
+const OCR_LANG_KEY = 'beta-e-reader:local-ocr-lang:v1';
+
+export function getPreferredOcrLang(): string {
+  if (typeof localStorage === 'undefined') return 'eng';
+  try {
+    return localStorage.getItem(OCR_LANG_KEY)?.trim() || 'eng';
+  } catch {
+    return 'eng';
+  }
+}
+
+export function setPreferredOcrLang(lang: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(OCR_LANG_KEY, lang.trim() || 'eng');
+  } catch {}
+}
+
+function emitOcrUpdated(bookHash: string, pageIndex?: number): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(OCR_UPDATED_EVENT, { detail: { bookHash, pageIndex } }));
+}
 
 export function isImageOnlyPage(extractedText: string, hasImageLayer = true): boolean {
   const clean = extractedText.replace(/\s+/g, ' ').trim();
@@ -63,10 +120,21 @@ export function loadBookOcrMap(bookHash: string): Record<number, LocalOcrPageRes
 
 function saveBookOcrMap(bookHash: string, map: Record<number, LocalOcrPageResult>): void {
   if (!bookHash || typeof localStorage === 'undefined') return;
+  const serialized = JSON.stringify(map);
   try {
-    localStorage.setItem(storageKey(bookHash), JSON.stringify(map));
+    localStorage.setItem(storageKey(bookHash), serialized);
   } catch {
-    // Best-effort persistence when storage quota is tight.
+    // QuotaExceededError fallback: prune oldest pages so recent OCR stays saved.
+    try {
+      const sorted = Object.values(map).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+      const trimmed: Record<number, LocalOcrPageResult> = {};
+      for (const item of sorted.slice(0, Math.max(10, Math.floor(sorted.length * 0.6)))) {
+        trimmed[item.pageIndex] = item;
+      }
+      localStorage.setItem(storageKey(bookHash), JSON.stringify(trimmed));
+    } catch {
+      // Best-effort persistence when storage quota is exhausted.
+    }
   }
 }
 
@@ -118,6 +186,7 @@ export function saveOcrCorrection(
   };
   map[pageIndex] = updated;
   saveBookOcrMap(bookHash, map);
+  emitOcrUpdated(bookHash, pageIndex);
   return updated;
 }
 
@@ -135,6 +204,7 @@ export function resetOcrPageToOriginal(
   };
   map[pageIndex] = updated;
   saveBookOcrMap(bookHash, map);
+  emitOcrUpdated(bookHash, pageIndex);
   return updated;
 }
 
@@ -142,6 +212,7 @@ export function clearBookOcrCache(bookHash: string): void {
   if (!bookHash || typeof localStorage === 'undefined') return;
   try {
     localStorage.removeItem(storageKey(bookHash));
+    emitOcrUpdated(bookHash);
   } catch {}
 }
 
@@ -200,7 +271,7 @@ export function createNativePdfOcrEngine(opts: {
       filePath,
       pageIndex: input.pageIndex,
       maxLongEdge,
-      lang: langHint,
+      lang: input.langHint ?? langHint,
       osPlatform,
     });
     if (input.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -222,6 +293,7 @@ export async function runLocalOcr(opts: {
   bookHash: string;
   pageIndex: number;
   pageImageAltText?: string;
+  langHint?: string;
   signal: AbortSignal;
   onProgress?: (percent: number) => void;
   engine?: LocalOcrEngine;
@@ -230,6 +302,7 @@ export async function runLocalOcr(opts: {
     bookHash,
     pageIndex,
     pageImageAltText,
+    langHint,
     signal,
     onProgress = () => {},
     engine = localFallbackOcrEngine,
@@ -241,6 +314,7 @@ export async function runLocalOcr(opts: {
     bookHash,
     pageIndex,
     pageImageAltText,
+    langHint,
     signal,
     onProgress: (p) => onProgress(Math.min(99, Math.max(0, Math.round(p)))),
   });
@@ -257,12 +331,13 @@ export async function runLocalOcr(opts: {
     uncertain: confidence < UNCERTAIN_OCR_CONFIDENCE,
     rotationDeg: output.rotationDeg ?? 0,
     columnsDetected: output.columnsDetected ?? 1,
-    langHint: output.langHint ?? 'en',
+    langHint: output.langHint ?? langHint ?? 'en',
     updatedAt: Date.now(),
   };
 
   const map = loadBookOcrMap(bookHash);
   map[pageIndex] = entry;
   saveBookOcrMap(bookHash, map);
+  emitOcrUpdated(bookHash, pageIndex);
   return entry;
 }

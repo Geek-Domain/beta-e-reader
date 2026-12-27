@@ -50,6 +50,8 @@ export interface TTSAudioPlayer {
   isUserPaused(): boolean;
   // Live rate change; only drivers that time-stretch at playout implement it.
   setRate?(rate: number): Promise<void>;
+  setVolume?(volume: number): void;
+  fadeVolume?(targetVolume: number, durationSec: number): void;
   // Media clock: original (rate-1.0) media time of the audible chunk, the
   // reference frame word boundaries are expressed in.
   getPlaybackPosition(generation: number): { chunkIndex: number; mediaTimeSec: number } | null;

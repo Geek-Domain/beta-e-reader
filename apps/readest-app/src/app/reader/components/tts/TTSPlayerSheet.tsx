@@ -55,7 +55,9 @@ import { TTSLyrics, useTTSLyrics } from './useTTSLyrics';
 import { usePlayerResize } from './usePlayerResize';
 import SpeedRuler, { formatRate } from './SpeedRuler';
 import TTSChaptersView from './TTSChaptersView';
-import { TTS_STOP_AT_CHAPTER_END } from '@/services/tts/TTSSessionManager';
+import { TTS_STOP_AT_CHAPTER_END, ttsSessionManager } from '@/services/tts/TTSSessionManager';
+import type { SilenceTrimMode } from '@/services/tts/pcm';
+import CommuteModeOverlay from './CommuteModeOverlay';
 import type { UseTTSDownloadsResult } from '@/app/reader/hooks/useTTSDownloads';
 
 type SheetView = 'main' | 'speed' | 'voice' | 'timer' | 'chapters' | 'studio';
@@ -391,6 +393,43 @@ const TTSPlayerSheet = ({
   const handleSelectTimeout = (value: number) => {
     onSelectTimeout(bookKey, value);
     setView('main');
+  };
+
+  const commuteMode = viewSettings?.ttsCommuteMode ?? false;
+  const silenceTrimMode: SilenceTrimMode = viewSettings?.ttsSilenceTrimMode ?? 'off';
+  const sleepFadeOut = viewSettings?.ttsSleepFadeOut !== false;
+
+  const setCommuteMode = (enabled: boolean) => {
+    const vs = getViewSettings(bookKey);
+    if (!vs) return;
+    const next = { ...vs, ttsCommuteMode: enabled };
+    setViewSettings(bookKey, next);
+    void saveViewSettings(envConfig, bookKey, 'ttsCommuteMode', enabled, false, false);
+  };
+
+  const cycleSilenceTrim = () => {
+    const order: SilenceTrimMode[] = ['off', 'gentle', 'podcast'];
+    const next = order[(order.indexOf(silenceTrimMode) + 1) % order.length]!;
+    const vs = getViewSettings(bookKey);
+    if (!vs) return;
+    setViewSettings(bookKey, { ...vs, ttsSilenceTrimMode: next });
+    void saveViewSettings(envConfig, bookKey, 'ttsSilenceTrimMode', next, false, false);
+  };
+
+  const toggleSleepFadeOut = () => {
+    const next = !sleepFadeOut;
+    const vs = getViewSettings(bookKey);
+    if (!vs) return;
+    setViewSettings(bookKey, { ...vs, ttsSleepFadeOut: next });
+    void saveViewSettings(envConfig, bookKey, 'ttsSleepFadeOut', next, false, false);
+  };
+
+  const cycleCommuteRate = () => {
+    const presets = [1.0, 1.25, 1.5, 1.75, 2.0];
+    const idx = presets.findIndex((p) => p > rate + 0.02);
+    const next = presets[idx >= 0 ? idx : 0]!;
+    setRate(next);
+    onSetRate(next);
   };
 
   // Entitled users drill into the per-chapter download view; everyone else is
@@ -766,6 +805,26 @@ const TTSPlayerSheet = ({
               </span>
             </button>
           </div>
+          <div className='flex w-full gap-2'>
+            <button
+              type='button'
+              onClick={cycleSilenceTrim}
+              className='not-eink:bg-base-200 eink-bordered flex h-10 min-w-0 flex-1 items-center justify-center rounded-xl px-2 text-xs font-medium'
+            >
+              {silenceTrimMode === 'podcast'
+                ? _('Pauses: Podcast')
+                : silenceTrimMode === 'gentle'
+                  ? _('Pauses: Gentle')
+                  : _('Pauses: Normal')}
+            </button>
+            <button
+              type='button'
+              onClick={() => setCommuteMode(true)}
+              className='not-eink:bg-base-200 eink-bordered flex h-10 min-w-0 flex-1 items-center justify-center rounded-xl px-2 text-xs font-medium'
+            >
+              {_('Commute Mode')}
+            </button>
+          </div>
           {voiceResolution?.fallbackUsed && voiceResolution.voice && (
             <p
               role='status'
@@ -900,7 +959,45 @@ const TTSPlayerSheet = ({
               <span className='text-base sm:text-sm'>{option.label}</span>
             </button>
           ))}
+          <div className='border-base-200 mt-2 space-y-2 border-t px-2 pt-3'>
+            <label className='flex cursor-pointer items-center justify-between text-sm'>
+              <span>{_('Gentle fade-out before stopping')}</span>
+              <input
+                type='checkbox'
+                className='toggle toggle-sm'
+                checked={sleepFadeOut}
+                onChange={toggleSleepFadeOut}
+              />
+            </label>
+            <button
+              type='button'
+              className='btn btn-sm btn-outline w-full'
+              onClick={() => ttsSessionManager.extendSleepTimer(300)}
+            >
+              {_('Extend sleep timer (+5 min)')}
+            </button>
+          </div>
         </div>
+      )}
+      {commuteMode && (
+        <CommuteModeOverlay
+          bookTitle={book?.title ?? _('Read Aloud')}
+          chapterTitle={sectionLabel ?? ''}
+          isPlaying={isPlaying}
+          rate={rate}
+          sleepLabel={timerLabel ?? undefined}
+          silenceTrimMode={silenceTrimMode}
+          onTogglePlay={onTogglePlay}
+          onPrevSentence={() => onBackward(true)}
+          onNextSentence={() => onForward(true)}
+          onPrevChapter={() => onBackward(false)}
+          onNextChapter={() => onForward(false)}
+          onCycleRate={cycleCommuteRate}
+          onExtendSleep5m={() => ttsSessionManager.extendSleepTimer(300)}
+          onToggleChapterEnd={() => handleSelectTimeout(TTS_STOP_AT_CHAPTER_END)}
+          onCycleSilenceTrim={cycleSilenceTrim}
+          onExit={() => setCommuteMode(false)}
+        />
       )}
       {/* Pointer-only affordance in the box's bottom-end corner (it is the
           containing block: the body wrapper is not positioned). */}

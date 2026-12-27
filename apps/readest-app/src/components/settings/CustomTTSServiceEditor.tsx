@@ -4,7 +4,11 @@ import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useCustomTTSStore } from '@/store/customTTSStore';
 import {
+  GEMINI_TTS_BASE_URL,
+  GEMINI_TTS_MODELS,
+  isGeminiTTSService,
   isMiMoService,
+  OMNIROUTE_TTS_BASE_URL,
   OpenAICompatibleSpeechProvider,
   speechEndpoint,
 } from '@/services/tts/providers/openaiCompatible';
@@ -19,15 +23,49 @@ import {
 import SubPageHeader from './SubPageHeader';
 
 const BASE_URL_PRESETS = [
+  GEMINI_TTS_BASE_URL,
+  OMNIROUTE_TTS_BASE_URL,
   'https://api.openai.com/v1',
   'https://api.siliconflow.cn/v1',
   'http://127.0.0.1:8880/v1',
-  'http://127.0.0.1:20128/v1',
 ];
 
-const MODEL_PRESETS = ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd', 'kokoro'];
+const MODEL_PRESETS = [...GEMINI_TTS_MODELS, 'gpt-4o-mini-tts', 'tts-1', 'tts-1-hd', 'kokoro'];
 
 type Draft = Omit<CustomTTSService, 'id' | 'addedAt' | 'updatedAt'>;
+
+const QUICK_PRESETS: { label: string; draft: Partial<Draft> }[] = [
+  {
+    label: 'Gemini TTS (Free BYOK)',
+    draft: {
+      name: 'Gemini TTS',
+      baseUrl: GEMINI_TTS_BASE_URL,
+      model: GEMINI_TTS_MODELS[0],
+      voices: '',
+      responseFormat: 'wav',
+    },
+  },
+  {
+    label: 'OmniRoute (Local)',
+    draft: {
+      name: 'OmniRoute',
+      baseUrl: OMNIROUTE_TTS_BASE_URL,
+      model: 'kokoro',
+      voices: '',
+      responseFormat: 'mp3',
+    },
+  },
+  {
+    label: 'OpenAI TTS',
+    draft: {
+      name: 'OpenAI',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini-tts',
+      voices: '',
+      responseFormat: 'mp3',
+    },
+  },
+];
 
 const Field: React.FC<{ id: string; label: string; children: React.ReactNode }> = ({
   id,
@@ -44,15 +82,27 @@ const Field: React.FC<{ id: string; label: string; children: React.ReactNode }> 
 
 interface CustomTTSServiceEditorProps {
   service?: CustomTTSService;
+  initialDraft?: Partial<Draft>;
   onBack: () => void;
 }
 
-const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service, onBack }) => {
+const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({
+  service,
+  initialDraft,
+  onBack,
+}) => {
   const _ = useTranslation();
   const { envConfig } = useEnv();
   const [draft, setDraft] = useState<Draft>(
-    service ?? { name: '', baseUrl: BASE_URL_PRESETS[0]!, model: MODEL_PRESETS[0]! },
+    service ?? {
+      name: '',
+      baseUrl: BASE_URL_PRESETS[0]!,
+      model: MODEL_PRESETS[0]!,
+      ...initialDraft,
+    },
   );
+  const isGemini = isGeminiTTSService(draft);
+  const isOmniRoute = draft.baseUrl.includes(':20128');
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState('');
   const [voiceCount, setVoiceCount] = useState<number | null>(null);
@@ -138,10 +188,25 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
         parentLabel={_('Custom TTS Services')}
         currentLabel={service ? service.name : _('Add TTS Service')}
         description={_(
-          'Use your own API key with an OpenAI-compatible speech service. Requests go directly from this device to the service.',
+          'Use Gemini TTS (free BYOK), local OmniRoute, or any OpenAI-compatible speech service. Requests go directly from this device to the service.',
         )}
         onBack={onBack}
       />
+
+      {!service && (
+        <div className='flex flex-wrap gap-2 px-1'>
+          {QUICK_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type='button'
+              className='btn btn-xs btn-ghost eink-bordered rounded-full'
+              onClick={() => update(preset.draft)}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <BoxedList>
         <Field id='tts-name' label={_('Name')}>
@@ -183,9 +248,13 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
             autoComplete='off'
           />
           <p className='text-base-content/60 text-xs'>
-            {_(
-              'Required for hosted APIs like OpenAI (requires paid API credits); optional for local servers.',
-            )}
+            {isGemini
+              ? _('Free key from Google AI Studio; stays local on device.')
+              : isOmniRoute
+                ? _('Connects to local or Tailscale OmniRoute at port 20128.')
+                : _(
+                    'Required for hosted APIs like OpenAI (requires paid API credits); optional for local servers.',
+                  )}
           </p>
         </Field>
         <Field id='tts-model' label={_('Model')}>
@@ -224,7 +293,7 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
             placeholder={_('Optional, for models that accept a speaking style')}
           />
         </Field>
-        {!isMiMoService(draft) && (
+        {!isMiMoService(draft) && !isGemini && (
           <SettingsRow label={_('Format')}>
             <SettingsSelect
               value={draft.responseFormat ?? 'mp3'}

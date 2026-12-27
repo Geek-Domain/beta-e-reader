@@ -31,7 +31,14 @@ import { VocabularyDialog } from '@/components/vocabulary/VocabularyDialog';
 import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import LocalOcrDialog from '@/components/ocr/LocalOcrPanel';
-import { createNativePdfOcrEngine } from '@/services/ocr/localOcr';
+import {
+  createNativePdfOcrEngine,
+  getOcrPage,
+  getPreferredOcrLang,
+  isImageOnlyPage,
+  runLocalOcr,
+} from '@/services/ocr/localOcr';
+import { BackgroundOcrQueue } from '@/services/ocr/ocrQueue';
 import StudyToolsDialog from '@/components/study/StudyToolsPanel';
 import { ProofreadRulesManager } from './ProofreadRules';
 import { Toast } from '@/components/Toast';
@@ -72,9 +79,14 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
   const activeBookKey = sideBarBookKey || bookKeys[0] || '';
   const activeBookData = activeBookKey ? getBookData(activeBookKey) : undefined;
   const activeProgress = useBookProgress(activeBookKey || null);
+  const activeViewSettings = useReaderStore((s) =>
+    activeBookKey ? s.viewStates[activeBookKey]?.viewSettings : undefined,
+  );
   const fallbackBookHash = ids?.split(',')[0]?.split('-')[0] ?? 'local-book';
   const activeBookHash = activeBookData?.book?.hash || fallbackBookHash;
   const activePageIndex = Math.max(0, activeProgress?.section?.current ?? 0);
+  const totalPdfPages =
+    activeBookData?.book?.format === 'PDF' ? (activeBookData?.bookDoc?.sections?.length ?? 0) : 0;
   const nativeOcrEngine = useMemo(
     () =>
       createNativePdfOcrEngine({
@@ -94,6 +106,72 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
       }),
     [activeBookData?.book, activeBookData?.file, appService],
   );
+  // Automatically queue offline OCR for scanned PDFs on Android without blocking reading.
+  useEffect(() => {
+    if (
+      appService?.osPlatform !== 'android' ||
+      activeBookData?.book?.format !== 'PDF' ||
+      activeViewSettings?.autoBackgroundOcr === false ||
+      totalPdfPages <= 0
+    ) {
+      return;
+    }
+    const bookDoc = activeBookData?.bookDoc;
+    if (!bookDoc?.sections?.length) return;
+    let cancelled = false;
+    let queue: BackgroundOcrQueue | null = null;
+
+    const isSectionScanned = async (idx: number): Promise<boolean> => {
+      const sec = bookDoc.sections[idx];
+      if (!sec?.createDocument) return false;
+      try {
+        const doc = await sec.createDocument();
+        const text = doc.body?.textContent ?? '';
+        return isImageOnlyPage(text);
+      } catch {
+        return false;
+      }
+    };
+
+    void (async () => {
+      const sampleCurr = await isSectionScanned(activePageIndex);
+      const sampleNext =
+        activePageIndex + 1 < totalPdfPages ? await isSectionScanned(activePageIndex + 1) : false;
+      if (cancelled || (!sampleCurr && !sampleNext)) return;
+      queue = new BackgroundOcrQueue({
+        totalPages: totalPdfPages,
+        initialPage: activePageIndex,
+        yieldMs: 400,
+        isPageCached: (p) => Boolean(getOcrPage(activeBookHash, p)),
+        isPageScanned: isSectionScanned,
+        runPageOcr: async (p, signal) => {
+          await runLocalOcr({
+            bookHash: activeBookHash,
+            pageIndex: p,
+            langHint: getPreferredOcrLang(),
+            signal,
+            engine: nativeOcrEngine,
+          });
+        },
+      });
+      void queue.start();
+    })();
+
+    return () => {
+      cancelled = true;
+      queue?.abort();
+    };
+  }, [
+    activeBookData?.book?.format,
+    activeBookData?.bookDoc,
+    activeBookHash,
+    activePageIndex,
+    activeViewSettings?.autoBackgroundOcr,
+    appService?.osPlatform,
+    nativeOcrEngine,
+    totalPdfPages,
+  ]);
+
   const handleUseOcrForSpeech = (text: string) => {
     const clean = text.trim();
     if (!clean) return;
@@ -228,7 +306,10 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
         <LocalOcrDialog
           bookHash={activeBookHash}
           pageIndex={activePageIndex}
+          totalPages={totalPdfPages}
+          osPlatform={appService?.osPlatform}
           engine={nativeOcrEngine}
+          autoBackgroundOcr={activeViewSettings?.autoBackgroundOcr !== false}
           onUseForSpeech={handleUseOcrForSpeech}
         />
         <StudyToolsDialog

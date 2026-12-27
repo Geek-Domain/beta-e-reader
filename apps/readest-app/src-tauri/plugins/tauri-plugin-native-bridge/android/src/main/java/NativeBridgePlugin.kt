@@ -98,6 +98,11 @@ class OcrPdfPageArgs {
 }
 
 @InvokeArg
+class OcrLanguageCodeArgs {
+    var code: String? = null
+}
+
+@InvokeArg
 class MulticastLockArgs {
     var acquire: Boolean = false
 }
@@ -780,6 +785,73 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                 if (isActive) invoke.resolve(result)
             } catch (e: Exception) {
                 if (isActive) invoke.reject(e.message ?: "Offline PDF OCR failed")
+            }
+        }
+    }
+
+    @Command
+    fun list_ocr_languages(invoke: Invoke) {
+        pluginScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val packs = OcrPdfEngine.listInstalledLanguagePacks(activity)
+                    val arr = org.json.JSONArray()
+                    for (pack in packs) {
+                        arr.put(
+                            JSObject().apply {
+                                put("code", pack.code)
+                                put("sizeBytes", pack.sizeBytes)
+                                put("bundled", pack.bundled)
+                            },
+                        )
+                    }
+                    JSObject().apply {
+                        put("languages", arr)
+                    }
+                }
+                if (isActive) invoke.resolve(result)
+            } catch (e: Exception) {
+                if (isActive) invoke.reject(e.message ?: "Failed to list OCR languages")
+            }
+        }
+    }
+
+    @Command
+    fun download_ocr_language(invoke: Invoke) {
+        val args = invoke.parseArgs(OcrLanguageCodeArgs::class.java)
+        pluginScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val code = args.code ?: throw IllegalArgumentException("code is required")
+                    val pack = OcrPdfEngine.downloadLanguagePack(activity, code)
+                    JSObject().apply {
+                        put("code", pack.code)
+                        put("sizeBytes", pack.sizeBytes)
+                        put("bundled", pack.bundled)
+                    }
+                }
+                if (isActive) invoke.resolve(result)
+            } catch (e: Exception) {
+                if (isActive) invoke.reject(e.message ?: "Failed to download OCR language pack")
+            }
+        }
+    }
+
+    @Command
+    fun delete_ocr_language(invoke: Invoke) {
+        val args = invoke.parseArgs(OcrLanguageCodeArgs::class.java)
+        pluginScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val code = args.code ?: throw IllegalArgumentException("code is required")
+                    val deleted = OcrPdfEngine.deleteLanguagePack(activity, code)
+                    JSObject().apply {
+                        put("deleted", deleted)
+                    }
+                }
+                if (isActive) invoke.resolve(result)
+            } catch (e: Exception) {
+                if (isActive) invoke.reject(e.message ?: "Failed to delete OCR language pack")
             }
         }
     }

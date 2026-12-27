@@ -1,11 +1,18 @@
 import { createRejectFilter } from '@/utils/node';
 import { isMutedRubyNode } from '@/utils/ruby';
 
+export interface TTSNodeFilterOptions {
+  skipUrlFootnotes?: boolean;
+  skipRunningHeaders?: boolean;
+}
+
 // Node filter shared by the live TTS instance and the timeline enumeration —
 // the two MUST segment identically or timeline sentences drift from marks.
-export const createTTSNodeFilter = () => {
+export const createTTSNodeFilter = (options: TTSNodeFilterOptions = {}) => {
+  const skipUrlFootnotes = options.skipUrlFootnotes !== false;
+  const skipRunningHeaders = options.skipRunningHeaders !== false;
   const reject = createRejectFilter({
-    tags: ['canvas', 'br', 'header', 'footer'],
+    tags: skipRunningHeaders ? ['canvas', 'br', 'header', 'footer'] : ['canvas', 'br'],
     // Footnotes/endnotes, page numbers, and running headers/footers should be
     // skipped in TTS even when loaded off-screen without layout styles.
     classes: [
@@ -22,12 +29,16 @@ export const createTTSNodeFilter = () => {
       'md-footnotes',
       'noteref',
       'endnote-ref',
-      'page-number',
-      'pagenum',
-      'running-header',
-      'running-footer',
-      'page-header',
-      'page-footer',
+      ...(skipRunningHeaders
+        ? [
+            'page-number',
+            'pagenum',
+            'running-header',
+            'running-footer',
+            'page-header',
+            'page-footer',
+          ]
+        : []),
     ],
     attributeTokens: [
       {
@@ -37,7 +48,9 @@ export const createTTSNodeFilter = () => {
       },
       {
         attribute: 'epub:type',
-        tokens: ['footnotes', 'endnotes', 'rearnotes', 'pagebreak', 'backlink'],
+        tokens: skipRunningHeaders
+          ? ['footnotes', 'endnotes', 'rearnotes', 'pagebreak', 'backlink']
+          : ['footnotes', 'endnotes', 'rearnotes', 'backlink'],
       },
       {
         tag: 'a',
@@ -46,16 +59,18 @@ export const createTTSNodeFilter = () => {
       },
       {
         attribute: 'role',
-        tokens: [
-          'doc-noteref',
-          'doc-footnote',
-          'doc-endnote',
-          'doc-endnotes',
-          'doc-pagebreak',
-          'doc-pageheader',
-          'doc-pagefooter',
-          'doc-backlink',
-        ],
+        tokens: skipRunningHeaders
+          ? [
+              'doc-noteref',
+              'doc-footnote',
+              'doc-endnote',
+              'doc-endnotes',
+              'doc-pagebreak',
+              'doc-pageheader',
+              'doc-pagefooter',
+              'doc-backlink',
+            ]
+          : ['doc-noteref', 'doc-footnote', 'doc-endnote', 'doc-endnotes', 'doc-backlink'],
       },
       {
         attribute: 'aria-hidden',
@@ -66,7 +81,7 @@ export const createTTSNodeFilter = () => {
     // (#6790), or a bare website URL link in a note. A superscript with letters (1<sup>st</sup>) is still read.
     contents: [
       { tag: 'a', content: /^\s*[\[\(]?(?:fn\.?\s*)?[\*\d†‡§]+[a-z]?[\)\]]?\s*$/i },
-      { tag: 'a', content: /^\s*(?:https?:\/\/|www\.)\S+\s*$/i },
+      ...(skipUrlFootnotes ? [{ tag: 'a', content: /^\s*(?:https?:\/\/|www\.)\S+\s*$/i }] : []),
     ],
   });
   // Ruby is decided per base-run/reading pair rather than by tag name: a kana

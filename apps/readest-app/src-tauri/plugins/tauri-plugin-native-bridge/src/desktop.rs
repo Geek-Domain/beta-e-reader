@@ -71,6 +71,30 @@ impl<R: Runtime> NativeBridge<R> {
         Err(crate::Error::UnsupportedPlatformError)
     }
 
+    pub fn list_ocr_languages(&self) -> crate::Result<ListOcrLanguagesResponse> {
+        Ok(ListOcrLanguagesResponse {
+            languages: vec![OcrLanguagePackInfo {
+                code: "eng".to_string(),
+                size_bytes: 0,
+                bundled: true,
+            }],
+        })
+    }
+
+    pub fn download_ocr_language(
+        &self,
+        _payload: OcrLanguageCodeRequest,
+    ) -> crate::Result<OcrLanguagePackInfo> {
+        Err(crate::Error::UnsupportedPlatformError)
+    }
+
+    pub fn delete_ocr_language(
+        &self,
+        _payload: OcrLanguageCodeRequest,
+    ) -> crate::Result<DeleteOcrLanguageResponse> {
+        Err(crate::Error::UnsupportedPlatformError)
+    }
+
     pub fn save_image_to_gallery(
         &self,
         _payload: SaveImageToGalleryRequest,

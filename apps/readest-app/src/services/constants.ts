@@ -548,6 +548,8 @@ export const DEFAULT_VIEW_CONFIG: ViewConfig = {
   readingRulerStyle: 'band',
   readingRulerLineColor: '#808080',
   readingRulerLineThickness: 2,
+  pdfReflowMode: false,
+  autoBackgroundOcr: true,
 };
 
 export const DEFAULT_TTS_CONFIG: TTSConfig = {
@@ -564,6 +566,11 @@ export const DEFAULT_TTS_CONFIG: TTSConfig = {
   ttsPlayerStyle: 'full',
   ttsSkipInlineAnnotations: false,
   ttsPauseAfterSentence: false,
+  ttsSilenceTrimMode: 'off',
+  ttsSleepFadeOut: true,
+  ttsCommuteMode: false,
+  ttsAutoSkipProfile: 'auto',
+  ttsAutoSkipCustomRules: {},
 };
 
 export const DEFAULT_TRANSLATOR_CONFIG: TranslatorConfig = {

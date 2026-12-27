@@ -69,6 +69,53 @@ impl<R: Runtime> NativeBridge<R> {
             Err(crate::Error::UnsupportedPlatformError)
         }
     }
+
+    pub fn list_ocr_languages(&self) -> crate::Result<ListOcrLanguagesResponse> {
+        #[cfg(target_os = "android")]
+        {
+            self.0
+                .run_mobile_plugin("list_ocr_languages", ())
+                .map_err(Into::into)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Ok(ListOcrLanguagesResponse { languages: vec![] })
+        }
+    }
+
+    pub fn download_ocr_language(
+        &self,
+        payload: OcrLanguageCodeRequest,
+    ) -> crate::Result<OcrLanguagePackInfo> {
+        #[cfg(target_os = "android")]
+        {
+            self.0
+                .run_mobile_plugin("download_ocr_language", payload)
+                .map_err(Into::into)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = payload;
+            Err(crate::Error::UnsupportedPlatformError)
+        }
+    }
+
+    pub fn delete_ocr_language(
+        &self,
+        payload: OcrLanguageCodeRequest,
+    ) -> crate::Result<DeleteOcrLanguageResponse> {
+        #[cfg(target_os = "android")]
+        {
+            self.0
+                .run_mobile_plugin("delete_ocr_language", payload)
+                .map_err(Into::into)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = payload;
+            Err(crate::Error::UnsupportedPlatformError)
+        }
+    }
 }
 
 impl<R: Runtime> NativeBridge<R> {

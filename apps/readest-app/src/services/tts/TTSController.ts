@@ -18,6 +18,11 @@ import {
   TTSVoice,
 } from './types';
 import { createTTSNodeFilter } from './nodeFilter';
+import {
+  findNextNonSkippedSection,
+  type AutoSkipRules,
+} from './sectionSkipProfile';
+import type { SilenceTrimMode } from './pcm';
 import { expandRangeOverRuby } from '@/utils/ruby';
 import { WebSpeechClient } from './WebSpeechClient';
 import { NativeTTSClient } from './NativeTTSClient';
@@ -237,6 +242,8 @@ export class TTSController extends EventTarget {
   #ttsDocSheet = 0;
   #ttsGranularity: TTSGranularity = 'sentence';
   #skipInlineAnnotations = false;
+  #autoSkipRules: AutoSkipRules | undefined;
+  #silenceTrimMode: SilenceTrimMode = 'off';
 
   // Word-level highlight state for the currently spoken chunk. Armed by a
   // successful dispatchSpeakMark, populated by prepareSpeakWords when a TTS
@@ -818,6 +825,65 @@ export class TTSController extends EventTarget {
     this.#timelineSectionIndex = -1;
   }
 
+  setAutoSkipRules(rules: AutoSkipRules | undefined) {
+    this.#autoSkipRules = rules;
+    this.#sectionTimeline = null;
+    this.#timelineSectionIndex = -1;
+  }
+
+  setSilenceTrimMode(mode: SilenceTrimMode) {
+    this.#silenceTrimMode = mode;
+    this.ttsEdgeClient?.setSilenceTrimMode?.(mode);
+    this.ttsReadestClient?.setSilenceTrimMode?.(mode);
+    this.ttsCustomClient?.setSilenceTrimMode?.(mode);
+  }
+
+  getSilenceTrimMode(): SilenceTrimMode {
+    return this.#silenceTrimMode;
+  }
+
+  fadeOut(durationSec: number) {
+    this.ttsEdgeClient?.fadeOut?.(durationSec);
+    this.ttsReadestClient?.fadeOut?.(durationSec);
+    this.ttsCustomClient?.fadeOut?.(durationSec);
+  }
+
+  restoreVolume() {
+    this.ttsEdgeClient?.setVolume?.(1);
+    this.ttsReadestClient?.setVolume?.(1);
+    this.ttsCustomClient?.setVolume?.(1);
+  }
+
+  #getNodeFilter() {
+    return createTTSNodeFilter({
+      skipUrlFootnotes: this.#autoSkipRules?.urlFootnotes ?? true,
+      skipRunningHeaders: this.#autoSkipRules?.runningHeaders ?? true,
+    });
+  }
+
+  #getSectionLabel(sectionIndex: number): { title?: string; href?: string } {
+    const book = this.view.book;
+    const section = book.sections?.[sectionIndex];
+    const sectionId = section?.id ? String(section.id) : undefined;
+    const toc = book.toc ?? [];
+    const findInToc = (items: typeof toc): string | undefined => {
+      for (const item of items) {
+        if (item.href && sectionId) {
+          const cleanHref = item.href.split('#')[0] ?? '';
+          if (cleanHref && (sectionId.endsWith(cleanHref) || cleanHref.endsWith(sectionId))) {
+            return item.label;
+          }
+        }
+        if (item.subitems?.length) {
+          const nested = findInToc(item.subitems);
+          if (nested) return nested;
+        }
+      }
+      return undefined;
+    };
+    return { title: findInToc(toc), href: sectionId };
+  }
+
   // The reader's visible section can intentionally diverge from the section
   // queued by Read Aloud (for example while paused at a chapter boundary).
   // Expose the session cursor so player surfaces never have to infer it from
@@ -876,6 +942,15 @@ export class TTSController extends EventTarget {
       const narrated = this.#findNarratedSection(this.view.book, sectionIndex, direction);
       if (narrated === -1) return false;
       sectionIndex = narrated;
+    } else if (this.#autoSkipRules) {
+      const target = findNextNonSkippedSection(
+        sections.length,
+        (idx) => this.#getSectionLabel(idx),
+        sectionIndex,
+        direction,
+        this.#autoSkipRules,
+      );
+      if (target !== null) sectionIndex = target;
     }
 
     const section = sections[sectionIndex];
@@ -949,7 +1024,7 @@ export class TTSController extends EventTarget {
     this.#tts = new TTS(
       doc,
       textWalker,
-      createTTSNodeFilter(),
+      this.#getNodeFilter(),
       this.#getHighlighter(),
       granularity,
     );
@@ -1010,7 +1085,7 @@ export class TTSController extends EventTarget {
       for (const entry of getSentences(
         doc,
         textWalker,
-        createTTSNodeFilter(),
+        this.#getNodeFilter(),
         this.#ttsGranularity,
       )) {
         const text = entry.range.toString();
@@ -1101,7 +1176,7 @@ export class TTSController extends EventTarget {
           const doc = await this.#createSectionDoc(section);
           const { TTS, getSentences } = await import('foliate-js/tts.js');
           const { textWalker } = await import('foliate-js/text-walker.js');
-          const nodeFilter = createTTSNodeFilter();
+          const nodeFilter = this.#getNodeFilter();
           let granularity: TTSGranularity = this.view.language.isCJK ? 'sentence' : 'word';
           const supported = client.getGranularities();
           if (!supported.includes(granularity)) granularity = supported[0]!;
@@ -1767,11 +1842,22 @@ export class TTSController extends EventTarget {
   async #sectionOpening(sectionIndex: number, from?: (doc: Document) => Range): Promise<string[]> {
     const section = this.view.book.sections?.[sectionIndex];
     if (!section?.createDocument) return [];
+    const effectiveIndex = this.#autoSkipRules
+      ? (findNextNonSkippedSection(
+          this.view.book.sections?.length ?? 0,
+          (idx) => this.#getSectionLabel(idx),
+          sectionIndex,
+          1,
+          this.#autoSkipRules,
+        ) ?? sectionIndex)
+      : sectionIndex;
+    const effectiveSection = this.view.book.sections?.[effectiveIndex] ?? section;
+    if (!effectiveSection?.createDocument) return [];
     try {
-      const doc = await this.#createSectionDoc(section);
+      const doc = await this.#createSectionDoc(effectiveSection);
       const { TTS } = await import('foliate-js/tts.js');
       const { textWalker } = await import('foliate-js/text-walker.js');
-      const tts = new TTS(doc, textWalker, createTTSNodeFilter(), () => {}, this.#ttsGranularity);
+      const tts = new TTS(doc, textWalker, this.#getNodeFilter(), () => {}, this.#ttsGranularity);
       const voiceId = this.ttsClient.getVoiceId();
       const ssmls: string[] = [];
       let seconds = 0;

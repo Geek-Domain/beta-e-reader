@@ -11,14 +11,13 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useFileSelector } from '@/hooks/useFileSelector';
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock';
 import { restoreFromBackupZip, saveBackupFile } from '@/services/backupService';
+import { captureSyncPayload, applySyncPayload } from '@/components/settings/FreeSyncPanel';
 import {
   createEncryptedBackup,
   restoreEncryptedBackupAtomically,
   type EncryptedBackupPayload,
 } from '@/services/encryptedBackup';
 import { useLibraryStore } from '@/store/libraryStore';
-import { useProofreadStore } from '@/store/proofreadStore';
-import { useSettingsStore } from '@/store/settingsStore';
 import Dialog from '@/components/Dialog';
 
 export const setBackupDialogVisible = (visible: boolean) => {
@@ -175,34 +174,8 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
     }
   };
 
-  const captureRecoverySnapshot = (): EncryptedBackupPayload => {
-    const libraryState = useLibraryStore.getState?.();
-    const settingsState = useSettingsStore.getState?.();
-    const globalRules = useProofreadStore.getState?.()?.getGlobalRules?.() ?? [];
-    const books = (libraryState?.library ?? []).map((b) => ({
-      hash: b.hash,
-      title: b.title,
-      author: b.author,
-      groupId: b.groupId,
-      groupName: b.groupName,
-      progress: b.progress,
-      readingStatus: b.readingStatus,
-    }));
-    const progress = (libraryState?.library ?? [])
-      .filter((b) => Array.isArray(b.progress))
-      .map((b) => ({ hash: b.hash, progress: b.progress }));
-    return {
-      schemaVersion: 1,
-      createdAt: new Date().toISOString(),
-      books,
-      notes: [],
-      preferences: {
-        globalViewSettings: settingsState?.settings?.globalViewSettings ?? {},
-      },
-      progress,
-      pronunciationRules: globalRules.filter((r) => r.onlyForTTS),
-    };
-  };
+  const captureRecoverySnapshot = async (): Promise<EncryptedBackupPayload> =>
+    captureSyncPayload(false);
 
   const handleEncryptedBackup = async () => {
     if (!appService) return;
@@ -212,7 +185,10 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
     }
     setRecoveryMessage('');
     try {
-      const envelope = await createEncryptedBackup(captureRecoverySnapshot(), recoveryPassword);
+      const envelope = await createEncryptedBackup(
+        await captureRecoverySnapshot(),
+        recoveryPassword,
+      );
       const timestamp = new Date().toISOString().slice(0, 10);
       const saved = await appService.saveFile(
         `beta-encrypted-recovery-${timestamp}.json`,
@@ -251,18 +227,7 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
         password: recoveryPassword,
         captureSnapshot: captureRecoverySnapshot,
         applyPayload: async (payload) => {
-          const settingsState = useSettingsStore.getState?.();
-          if (settingsState?.settings && payload.preferences?.['globalViewSettings']) {
-            const nextGlobal = {
-              ...(settingsState.settings.globalViewSettings ?? {}),
-              ...(payload.preferences['globalViewSettings'] as Record<string, unknown>),
-              proofreadRules: payload.pronunciationRules,
-            };
-            settingsState.setSettings({
-              ...settingsState.settings,
-              globalViewSettings: nextGlobal as typeof settingsState.settings.globalViewSettings,
-            });
-          }
+          await applySyncPayload(payload, false);
         },
       });
       if (!res.ok) {

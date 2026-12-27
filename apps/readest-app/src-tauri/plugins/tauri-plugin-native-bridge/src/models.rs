@@ -66,6 +66,32 @@ pub struct OcrPdfPageResponse {
     pub lang_hint: String,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrLanguagePackInfo {
+    pub code: String,
+    pub size_bytes: u64,
+    pub bundled: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListOcrLanguagesResponse {
+    pub languages: Vec<OcrLanguagePackInfo>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrLanguageCodeRequest {
+    pub code: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteOcrLanguageResponse {
+    pub deleted: bool,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveImageToGalleryRequest {

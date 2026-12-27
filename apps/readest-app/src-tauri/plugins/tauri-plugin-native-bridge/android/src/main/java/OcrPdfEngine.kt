@@ -10,6 +10,8 @@ import android.os.ParcelFileDescriptor
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -21,30 +23,158 @@ data class OcrPdfResult(
     val langHint: String,
 )
 
+data class OcrLangPackInfo(
+    val code: String,
+    val sizeBytes: Long,
+    val bundled: Boolean,
+)
+
 object OcrPdfEngine {
     private const val TESSDATA_DIR_NAME = "tessdata"
     private const val DEFAULT_LANG = "eng"
     private const val DEFAULT_MAX_LONG_EDGE = 2200
+    private const val MIN_PACK_BYTES = 100_000L
+    private const val TESSDATA_FAST_BASE = "https://github.com/tesseract-ocr/tessdata_fast/raw/main"
     private val engineLock = Any()
 
+    val ALLOWED_OCR_LANGS: Set<String> = setOf(
+        "eng", "fra", "spa", "deu", "por", "ita", "ara",
+        "chi_sim", "jpn", "kor", "rus", "nld", "pol", "tur",
+        "hin", "vie", "ukr", "swe", "yor", "ibo", "hau",
+    )
+
+    private fun mapIsoLang(raw: String): String = when (raw) {
+        "", "en", "eng" -> "eng"
+        "fr", "fra" -> "fra"
+        "de", "deu" -> "deu"
+        "es", "spa" -> "spa"
+        "pt", "por" -> "por"
+        "it", "ita" -> "ita"
+        "ar", "ara" -> "ara"
+        "zh", "chi_sim", "zho" -> "chi_sim"
+        "ja", "jpn" -> "jpn"
+        "ko", "kor" -> "kor"
+        "ru", "rus" -> "rus"
+        "nl", "nld" -> "nld"
+        "pl", "pol" -> "pol"
+        "tr", "tur" -> "tur"
+        "hi", "hin" -> "hin"
+        "vi", "vie" -> "vie"
+        "uk", "ukr" -> "ukr"
+        "sv", "swe" -> "swe"
+        "yo", "yor" -> "yor"
+        "ig", "ibo" -> "ibo"
+        "ha", "hau" -> "hau"
+        else -> raw
+    }
+
     fun sanitizeOcrLang(langHint: String?, availableLangs: Set<String>): String {
-        val raw = langHint?.trim()?.lowercase()?.substringBefore('-')?.substringBefore('_').orEmpty()
-        val mapped = when (raw) {
-            "", "en", "eng" -> "eng"
-            "fr", "fra" -> "fra"
-            "de", "deu" -> "deu"
-            "es", "spa" -> "spa"
-            "pt", "por" -> "por"
-            "it", "ita" -> "ita"
-            "ar", "ara" -> "ara"
-            else -> raw
+        val parts = langHint
+            ?.split('+', ',')
+            ?.map { it.trim().lowercase().substringBefore('-').substringBefore('_') }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        val resolved = LinkedHashSet<String>()
+        for (part in parts) {
+            val mapped = mapIsoLang(part)
+            if (availableLangs.contains(mapped)) {
+                resolved.add(mapped)
+            }
+        }
+        if (resolved.isNotEmpty()) {
+            return resolved.joinToString("+")
         }
         return when {
-            availableLangs.contains(mapped) -> mapped
             availableLangs.contains(DEFAULT_LANG) -> DEFAULT_LANG
             availableLangs.isNotEmpty() -> availableLangs.first()
             else -> DEFAULT_LANG
         }
+    }
+
+    fun listInstalledLanguagePacks(context: Context): List<OcrLangPackInfo> = synchronized(engineLock) {
+        val (baseDir, _) = ensureBundledTessdata(context)
+        val tessDir = File(baseDir, TESSDATA_DIR_NAME)
+        val bundledSet = context.assets.list(TESSDATA_DIR_NAME).orEmpty()
+            .filter { it.endsWith(".traineddata") }
+            .map { it.removeSuffix(".traineddata") }
+            .toSet()
+        tessDir.listFiles()
+            .orEmpty()
+            .filter { it.isFile && it.length() > 0L && it.name.endsWith(".traineddata") }
+            .sortedBy { it.name }
+            .map { file ->
+                val code = file.name.removeSuffix(".traineddata")
+                OcrLangPackInfo(
+                    code = code,
+                    sizeBytes = file.length(),
+                    bundled = bundledSet.contains(code),
+                )
+            }
+    }
+
+    fun downloadLanguagePack(context: Context, langCode: String): OcrLangPackInfo {
+        val code = mapIsoLang(langCode.trim().lowercase())
+        if (!ALLOWED_OCR_LANGS.contains(code)) {
+            throw IllegalArgumentException("Unsupported OCR language pack: $langCode")
+        }
+        val (baseDir, _) = synchronized(engineLock) { ensureBundledTessdata(context) }
+        val tessDir = File(baseDir, TESSDATA_DIR_NAME)
+        val target = File(tessDir, "$code.traineddata")
+        val tmp = File(tessDir, "$code.traineddata.part")
+        val url = URL("$TESSDATA_FAST_BASE/$code.traineddata")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Beta-E-Reader-Android")
+        }
+        try {
+            val status = conn.responseCode
+            if (status !in 200..299) {
+                throw IOException("Failed to download $code OCR pack (HTTP $status)")
+            }
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output) }
+            }
+            val size = tmp.length()
+            if (size < MIN_PACK_BYTES) {
+                tmp.delete()
+                throw IOException("Downloaded $code OCR pack is incomplete ($size bytes)")
+            }
+            val header = ByteArray(16)
+            val readCount = tmp.inputStream().use { it.read(header) }
+            if (readCount > 0) {
+                val headText = String(header, 0, readCount, Charsets.UTF_8).trimStart().lowercase()
+                if (headText.startsWith("<html") || headText.startsWith("<!doc")) {
+                    tmp.delete()
+                    throw IOException("Unexpected HTML response while downloading $code OCR pack")
+                }
+            }
+            synchronized(engineLock) {
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+            }
+            return OcrLangPackInfo(code = code, sizeBytes = target.length(), bundled = code == DEFAULT_LANG)
+        } finally {
+            conn.disconnect()
+            if (tmp.exists() && tmp != target) tmp.delete()
+        }
+    }
+
+    fun deleteLanguagePack(context: Context, langCode: String): Boolean = synchronized(engineLock) {
+        val code = mapIsoLang(langCode.trim().lowercase())
+        if (code == DEFAULT_LANG) {
+            throw IllegalArgumentException("The default English OCR pack cannot be removed")
+        }
+        if (!ALLOWED_OCR_LANGS.contains(code)) {
+            throw IllegalArgumentException("Unsupported OCR language pack: $langCode")
+        }
+        val tessDir = File(context.filesDir, TESSDATA_DIR_NAME)
+        val target = File(tessDir, "$code.traineddata")
+        if (!target.exists()) return@synchronized false
+        target.delete()
     }
 
     fun computeRenderScale(pageWidth: Int, pageHeight: Int, maxLongEdge: Int): Float {

@@ -64,6 +64,8 @@ export class TTSSessionManager extends EventTarget {
   #lastRelayedState: 'playing' | 'paused' | null = null;
   #statsRecorder: TtsStatsRecorder | null = null;
   #sleepTimer: ReturnType<typeof setTimeout> | null = null;
+  #sleepFadeTimer: ReturnType<typeof setTimeout> | null = null;
+  #sleepFadeOut = true;
   #sleepTimeoutSec = 0;
   #sleepFiresAt = 0;
   // The duration last chosen in the picker. Unlike the armed timer above it
@@ -281,11 +283,47 @@ export class TTSSessionManager extends EventTarget {
     }
   }
 
+  setSleepFadeOut(enabled: boolean): void {
+    this.#sleepFadeOut = enabled;
+  }
+
+  getSleepFadeOut(): boolean {
+    return this.#sleepFadeOut;
+  }
+
+  extendSleepTimer(extraSeconds: number): void {
+    if (extraSeconds <= 0) return;
+    const remainingSec = this.#sleepTimer
+      ? Math.max(0, Math.ceil((this.#sleepFiresAt - Date.now()) / 1000))
+      : 0;
+    this.#restoreActiveVolume();
+    this.setSleepTimer(remainingSec + extraSeconds);
+  }
+
+  #restoreActiveVolume(): void {
+    const ctrl = asTTSController(this.#session?.controller) as {
+      restoreVolume?: () => void;
+    } | null;
+    ctrl?.restoreVolume?.();
+  }
+
   #armSleepTimer(seconds: number): void {
     this.#sleepTimeoutSec = seconds;
     this.#sleepFiresAt = Date.now() + seconds * 1000;
+    if (this.#sleepFadeOut && seconds >= 15) {
+      const fadeSec = Math.min(15, Math.floor(seconds / 3));
+      const fadeDelayMs = Math.max(0, (seconds - fadeSec) * 1000);
+      this.#sleepFadeTimer = setTimeout(() => {
+        this.#sleepFadeTimer = null;
+        const ctrl = asTTSController(this.#session?.controller) as {
+          fadeOut?: (durationSec: number) => void;
+        } | null;
+        ctrl?.fadeOut?.(fadeSec);
+      }, fadeDelayMs);
+    }
     this.#sleepTimer = setTimeout(() => {
       this.#sleepTimer = null;
+      this.#sleepFadeTimer = null;
       void this.stopActive('timeout');
     }, seconds * 1000);
   }
@@ -321,10 +359,15 @@ export class TTSSessionManager extends EventTarget {
   }
 
   #clearSleepTimer(): void {
+    if (this.#sleepFadeTimer) {
+      clearTimeout(this.#sleepFadeTimer);
+      this.#sleepFadeTimer = null;
+    }
     if (this.#sleepTimer) {
       clearTimeout(this.#sleepTimer);
       this.#sleepTimer = null;
     }
+    this.#restoreActiveVolume();
     this.#sleepTimeoutSec = 0;
     this.#sleepFiresAt = 0;
   }

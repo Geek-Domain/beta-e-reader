@@ -19,6 +19,48 @@ import {
 
 export const CUSTOM_TTS_PROVIDER_ID = 'custom-tts';
 
+export const GEMINI_TTS_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+
+export const GEMINI_TTS_MODELS = [
+  'gemini-2.5-flash-preview-tts',
+  'gemini-2.5-pro-preview-tts',
+] as const;
+
+export const OMNIROUTE_TTS_BASE_URL = 'http://127.0.0.1:20128/v1';
+
+export const GEMINI_TTS_VOICES = [
+  'Zephyr',
+  'Puck',
+  'Charon',
+  'Kore',
+  'Fenrir',
+  'Leda',
+  'Orus',
+  'Aoede',
+  'Callirrhoe',
+  'Autonoe',
+  'Enceladus',
+  'Iapetus',
+  'Umbriel',
+  'Algieba',
+  'Despina',
+  'Erinome',
+  'Algenib',
+  'Rasalgethi',
+  'Laomedeia',
+  'Achernar',
+  'Alnilam',
+  'Schedar',
+  'Gacrux',
+  'Pulcherrima',
+  'Achird',
+  'Zubenelgenubi',
+  'Vindemiatrix',
+  'Sadachbia',
+  'Sadaltager',
+  'Sulafat',
+];
+
 export const OPENAI_TTS_VOICES = [
   'alloy',
   'ash',
@@ -53,6 +95,54 @@ export const isMiMoService = (service: Pick<CustomTTSService, 'baseUrl'>): boole
   }
 };
 
+// Google Gemini's native generateContent TTS endpoint (distinct from its /openai
+// compatibility route). Accepts x-goog-api-key and returns base64 audio/L16 PCM.
+export const isGeminiTTSService = (
+  service: Pick<CustomTTSService, 'baseUrl' | 'model'>,
+): boolean => {
+  try {
+    const parsed = new URL(service.baseUrl);
+    if (!/(^|\.)generativelanguage\.googleapis\.com$/.test(parsed.hostname)) return false;
+    const cleanPath = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+    return !cleanPath.endsWith('/openai');
+  } catch {
+    return false;
+  }
+};
+
+// Wrap raw 16-bit signed little-endian PCM bytes in a valid 44-byte RIFF/WAVE header
+// so WebAudio decodeAudioData and native players can decode Gemini inlineData audio.
+export const wrapPcm16LeAsWav = (
+  pcm: Uint8Array,
+  sampleRate = 24000,
+  channels = 1,
+): ArrayBuffer => {
+  const bytesPerSample = 2;
+  const blockAlign = channels * bytesPerSample;
+  const byteRate = sampleRate * blockAlign;
+  const buffer = new ArrayBuffer(44 + pcm.byteLength);
+  const view = new DataView(buffer);
+  const writeAscii = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) {
+      view.setUint8(offset + i, text.charCodeAt(i));
+    }
+  };
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + pcm.byteLength, true);
+  writeAscii(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true); // PCM fmt chunk size
+  view.setUint16(20, 1, true); // AudioFormat = PCM
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true); // BitsPerSample
+  writeAscii(36, 'data');
+  view.setUint32(40, pcm.byteLength, true);
+  new Uint8Array(buffer, 44).set(pcm);
+  return buffer;
+};
+
 // Statuses that no later request can get past (bad key, wrong URL or model).
 const FATAL_STATUSES = new Set([401, 403, 404]);
 // Statuses worth retrying; any other 4xx is about this sentence.
@@ -64,11 +154,17 @@ export const customVoiceId = (serviceId: string, voice: string) => `${serviceId}
 const endpoint = (service: CustomTTSService, path: string) =>
   `${service.baseUrl.replace(/(\/audio\/(speech|voices))?\/*$/, '')}${path}`;
 
-// MiMo's endpoint is known, so the path typed into its base URL is ignored.
-export const speechEndpoint = (service: CustomTTSService) =>
-  isMiMoService(service)
+// MiMo's and Gemini's endpoints are fixed by their APIs.
+export const speechEndpoint = (service: CustomTTSService) => {
+  if (isGeminiTTSService(service)) {
+    const base = service.baseUrl.replace(/\/+$/, '');
+    const model = service.model.trim() || GEMINI_TTS_MODELS[0];
+    return `${base}/models/${encodeURIComponent(model)}:generateContent`;
+  }
+  return isMiMoService(service)
     ? new URL('/v1/chat/completions', service.baseUrl).href
     : endpoint(service, '/audio/speech');
+};
 
 const authHeaders = (service: CustomTTSService): Record<string, string> =>
   service.apiKey ? { Authorization: `Bearer ${service.apiKey}` } : {};
@@ -127,6 +223,7 @@ const parseVoiceList = (body: unknown): ListedVoice[] => {
 const fetchServiceVoices = async (service: CustomTTSService): Promise<ListedVoice[]> => {
   const typed = service.voices?.split(',').flatMap((name) => name.trim() || []);
   if (typed?.length) return typed.map((name) => ({ name }));
+  if (isGeminiTTSService(service)) return GEMINI_TTS_VOICES.map((name) => ({ name }));
   if (isMiMoService(service)) return MIMO_VOICES;
   // A timer rather than AbortSignal.timeout: tauriFetch rejects unhandled when
   // a finished request is aborted.
@@ -157,6 +254,41 @@ const decodeMiMoAudio = async (res: Response): Promise<ArrayBuffer> => {
   const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
   if (!bytes.length) throw new Error('MiMo returned no audio data');
   return bytes.buffer;
+};
+
+const isMp3 = (bytes: Uint8Array) =>
+  bytes.length >= 3 &&
+  (fourCC(bytes, 0).startsWith('ID3') || (bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0));
+
+const decodeGeminiAudio = async (res: Response): Promise<ArrayBuffer> => {
+  const body = (await res.json()) as {
+    candidates?: {
+      content?: {
+        parts?: { inlineData?: { data?: unknown; mimeType?: unknown } }[];
+      };
+    }[];
+  };
+  const part = body.candidates?.[0]?.content?.parts?.find(
+    (p) => typeof p.inlineData?.data === 'string' && p.inlineData.data.length > 0,
+  );
+  const inlineData = part?.inlineData;
+  if (!inlineData || typeof inlineData.data !== 'string') {
+    throw new Error('Gemini returned no audio data');
+  }
+  const binary = atob(inlineData.data);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  if (!bytes.length) throw new Error('Gemini returned empty audio data');
+  const mimeType = typeof inlineData.mimeType === 'string' ? inlineData.mimeType : '';
+  const rateMatch = mimeType.match(/rate=(\d+)/i);
+  const sampleRate = rateMatch ? Number.parseInt(rateMatch[1]!, 10) : 24000;
+  const looksRawPcm = /pcm|l16/i.test(mimeType) || (!isWav(bytes) && !isMp3(bytes));
+  if (looksRawPcm) {
+    return wrapPcm16LeAsWav(
+      bytes,
+      Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 24000,
+    );
+  }
+  return unwrapNestedWav(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 };
 
 const abortError = () => new DOMException('Aborted', 'AbortError');
@@ -253,34 +385,58 @@ export class OpenAICompatibleSpeechProvider implements SpeechProvider {
     if (!resolved) throw new SpeechSynthesisPermanentError(`Unknown voice: ${req.voice}`);
     if (signal.aborted) throw abortError();
     const { service, voice } = resolved;
+    const isGemini = isGeminiTTSService(service);
     const isMiMo = isMiMoService(service);
+    if (isGemini && !service.apiKey?.trim()) {
+      throw new SpeechSynthesisFatalError(
+        `${service.name}: API key required for Gemini TTS (get a free key in Google AI Studio)`,
+      );
+    }
     // Follow the caller's signal only while the request is in flight: tauriFetch
     // rejects unhandled when a finished request is aborted.
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     signal.addEventListener('abort', onAbort, { once: true });
     try {
-      const body = isMiMo
+      const geminiPrompt = service.instructions?.trim()
+        ? `${service.instructions.trim()}:\n${req.text}`
+        : req.text;
+      const body = isGemini
         ? {
-            model: service.model,
-            messages: [
-              ...(service.instructions ? [{ role: 'user', content: service.instructions }] : []),
-              { role: 'assistant', content: req.text },
-            ],
-            audio: { format: 'mp3', voice },
+            contents: [{ parts: [{ text: geminiPrompt }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: voice },
+                },
+              },
+            },
           }
-        : {
-            model: service.model,
-            input: req.text,
-            voice,
-            ...(service.responseFormat !== 'none' && {
-              response_format: service.responseFormat ?? 'mp3',
-            }),
-            ...(service.instructions ? { instructions: service.instructions } : {}),
-          };
+        : isMiMo
+          ? {
+              model: service.model,
+              messages: [
+                ...(service.instructions ? [{ role: 'user', content: service.instructions }] : []),
+                { role: 'assistant', content: req.text },
+              ],
+              audio: { format: 'mp3', voice },
+            }
+          : {
+              model: service.model,
+              input: req.text,
+              voice,
+              ...(service.responseFormat !== 'none' && {
+                response_format: service.responseFormat ?? 'mp3',
+              }),
+              ...(service.instructions ? { instructions: service.instructions } : {}),
+            };
+      const headers: Record<string, string> = isGemini
+        ? { 'Content-Type': 'application/json', 'x-goog-api-key': service.apiKey!.trim() }
+        : { 'Content-Type': 'application/json', ...authHeaders(service) };
       const res = await getAIFetch()(speechEndpoint(service), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders(service) },
+        headers,
         body: JSON.stringify(body),
         signal: controller.signal,
       });
@@ -293,7 +449,11 @@ export class OpenAICompatibleSpeechProvider implements SpeechProvider {
         }
         throw new Error(message);
       }
-      const audio = isMiMo ? await decodeMiMoAudio(res) : unwrapNestedWav(await res.arrayBuffer());
+      const audio = isGemini
+        ? await decodeGeminiAudio(res)
+        : isMiMo
+          ? await decodeMiMoAudio(res)
+          : unwrapNestedWav(await res.arrayBuffer());
       return { audio, boundaries: [] };
     } finally {
       signal.removeEventListener('abort', onAbort);

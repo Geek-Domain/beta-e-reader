@@ -644,13 +644,25 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
         }}
       />
       {bookData.book?.format === 'PDF' && (
-        <MenuItem
-          label={_('Local OCR (Offline)')}
-          onClick={() => {
-            setIsDropdownOpen?.(false);
-            setLocalOcrDialogVisible(true);
-          }}
-        />
+        <>
+          <MenuItem
+            label={_('PDF Reflow Mode')}
+            Icon={viewSettings?.pdfReflowMode ? MdCheck : undefined}
+            onClick={() => {
+              const nextVal = !viewSettings?.pdfReflowMode;
+              setViewSettings(bookKey, { ...viewSettings, pdfReflowMode: nextVal });
+              void saveViewSettings(envConfig, bookKey, 'pdfReflowMode', nextVal, false, false);
+              setIsDropdownOpen?.(false);
+            }}
+          />
+          <MenuItem
+            label={_('Local OCR (Offline)')}
+            onClick={() => {
+              setIsDropdownOpen?.(false);
+              setLocalOcrDialogVisible(true);
+            }}
+          />
+        </>
       )}
       <MenuItem label={_('Page Turn Animation')} onClick={openPageTurnAnimation} />
       <MenuItem label={_('Settings')} Icon={PiGear} onClick={openSettingsDialog} />

@@ -688,6 +688,9 @@ pub fn run() {
             pdf_parser::parse_pdf_metadata,
             pdf_parser::render_pdf_cover,
             pdf_parser::ocr_pdf_page,
+            pdf_parser::list_ocr_languages,
+            pdf_parser::download_ocr_language,
+            pdf_parser::delete_ocr_language,
             #[cfg(target_os = "macos")]
             macos::safari_auth::auth_with_safari,
             #[cfg(target_os = "macos")]

@@ -181,6 +181,11 @@ const TTSChaptersView: React.FC<TTSChaptersViewProps> = ({
                   >
                     {chapter.label}
                   </span>
+                  {downloads.skippedChapterKeys?.has(chapter.key) && (
+                    <span className='border-base-content/20 shrink-0 rounded border px-1.5 py-0.5 text-[10px] opacity-70'>
+                      {_('Auto-skipped')}
+                    </span>
+                  )}
                 </div>
                 {subtitle && (
                   <span className='text-base-content/60 line-clamp-1 text-xs tabular-nums'>

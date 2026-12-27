@@ -10,7 +10,14 @@ import type { TTSController } from './TTSController';
 import { TTSUtils } from './TTSUtils';
 import { groupProviderVoices } from './voiceGroups';
 import { alignBoundariesToSpeech, findBoundaryIndexAtTime } from './wordHighlight';
-import { applyEdgeFade, findSpeechBounds } from './pcm';
+import {
+  applyEdgeFade,
+  compressInternalSilence,
+  findSpeechBounds,
+  mapCompressedTimeToOriginal,
+  type SilenceTimeMapPoint,
+  type SilenceTrimMode,
+} from './pcm';
 import { timeStretch } from './timeStretch';
 import {
   DEFAULT_PARAGRAPH_GAP_SEC,
@@ -72,6 +79,7 @@ interface PreparedChunk {
   buffer: TTSAudioBuffer;
   trimStartSec: number;
   trimmedDurationSec: number;
+  timeMap?: SilenceTimeMapPoint[];
 }
 
 interface ChunkMeta {
@@ -79,6 +87,7 @@ interface ChunkMeta {
   boundaries: TTSWordBoundary[];
   trimStartSec: number;
   trimmedDurationSec: number;
+  timeMap?: SilenceTimeMapPoint[];
   // The exact synthesis request, for manifest key recording at chunk-start.
   req?: SpeechSynthesisRequest;
 }
@@ -121,6 +130,7 @@ export class BufferedTTSClient implements TTSClient {
   #pitch = 1.0;
   #sentenceGapSec = DEFAULT_SENTENCE_GAP_SEC;
   #paragraphGapSec = DEFAULT_PARAGRAPH_GAP_SEC;
+  #silenceTrimMode: SilenceTrimMode = 'off';
   #previousHeading = false;
 
   // iOS plays natively (app-process AVPlayer): audio in the app's own audio
@@ -581,6 +591,7 @@ export class BufferedTTSClient implements TTSClient {
           boundaries: alignBoundariesToSpeech(audio.boundaries, prepared.trimStartSec),
           trimStartSec: prepared.trimStartSec,
           trimmedDurationSec: prepared.trimmedDurationSec,
+          ...(prepared.timeMap ? { timeMap: prepared.timeMap } : {}),
           req,
         });
         this.#player.scheduleChunk(generation, prepared.buffer, {
@@ -600,8 +611,26 @@ export class BufferedTTSClient implements TTSClient {
     }
   }
 
+  setSilenceTrimMode(mode: SilenceTrimMode): void {
+    if (this.#silenceTrimMode === mode) return;
+    this.#silenceTrimMode = mode;
+    this.#preparedChunks.clear();
+  }
+
+  setVolume(volume: number): void {
+    if (this.#player instanceof WebAudioPlayer) {
+      this.#player.setVolume(volume);
+    }
+  }
+
+  fadeOut(durationSec: number): void {
+    if (this.#player instanceof WebAudioPlayer) {
+      this.#player.fadeVolume(0, durationSec);
+    }
+  }
+
   #preparedKey(req: SpeechSynthesisRequest, rate: number): string {
-    return JSON.stringify([req.lang, req.voice, req.pitch, req.text, rate]);
+    return JSON.stringify([req.lang, req.voice, req.pitch, req.text, rate, this.#silenceTrimMode]);
   }
 
   // Prepare a preloaded paragraph's first sentence now, so the paragraph
@@ -653,13 +682,23 @@ export class BufferedTTSClient implements TTSClient {
     // A subarray is a view; timeStretch never writes its input and
     // createMonoBuffer copies, so no mutation can reach the decoded buffer.
     const trimmed = channel.subarray(startSample, endSample);
-    const trimmedDurationSec = trimmed.length / sampleRate;
-    const samples = rate !== 1 ? timeStretch(trimmed, sampleRate, rate) : trimmed;
+    const compressed =
+      this.#silenceTrimMode !== 'off'
+        ? compressInternalSilence(trimmed, sampleRate, { mode: this.#silenceTrimMode })
+        : { samples: trimmed, timeMap: undefined };
+    const trimmedDurationSec = compressed.samples.length / sampleRate;
+    const samples =
+      rate !== 1 ? timeStretch(compressed.samples, sampleRate, rate) : compressed.samples;
     const buffer = await player.createMonoBuffer(samples, sampleRate);
     // Silence-trimmed edges sit on non-zero samples; fade the buffer's own copy
     // so chunk starts/ends don't click against the inter-sentence gap.
     applyEdgeFade(buffer.getChannelData(0), sampleRate);
-    return { buffer, trimStartSec: startSample / sampleRate, trimmedDurationSec };
+    return {
+      buffer,
+      trimStartSec: startSample / sampleRate,
+      trimmedDurationSec,
+      ...(compressed.timeMap ? { timeMap: compressed.timeMap } : {}),
+    };
   }
 
   // Poll the audio clock (visual concern only, so rAF throttling with the
@@ -681,7 +720,13 @@ export class BufferedTTSClient implements TTSClient {
       // Guard the one-frame window around a transition where this tick still
       // holds the previous chunk's boundaries.
       if (pos && pos.chunkIndex === chunkIndex) {
-        const index = findBoundaryIndexAtTime(meta.boundaries, pos.mediaTimeSec);
+        const mappedSec = meta.timeMap
+          ? mapCompressedTimeToOriginal(
+              Math.max(0, pos.mediaTimeSec - meta.trimStartSec),
+              meta.timeMap,
+            ) + meta.trimStartSec
+          : pos.mediaTimeSec;
+        const index = findBoundaryIndexAtTime(meta.boundaries, mappedSec);
         if (index !== lastIndex && index >= 0) {
           lastIndex = index;
           controller.dispatchSpeakWord(index);

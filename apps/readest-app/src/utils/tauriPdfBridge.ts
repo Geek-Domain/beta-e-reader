@@ -128,6 +128,47 @@ export interface NativeOcrPdfPageResponse {
  * Android PdfRenderer (immune to dialogs, zoom, and dark-mode filters).
  * Returns `null` when unavailable (non-Android, web, or missing local path).
  */
+export interface NativeOcrLanguagePack {
+  code: string;
+  sizeBytes: number;
+  bundled: boolean;
+}
+
+export const listNativeOcrLanguages = async (
+  osPlatform?: OsPlatform,
+): Promise<NativeOcrLanguagePack[]> => {
+  if (!isTauriAppPlatform() || osPlatform !== 'android') {
+    return [{ code: 'eng', sizeBytes: 0, bundled: true }];
+  }
+  try {
+    const res = await invoke<{ languages?: NativeOcrLanguagePack[] }>('list_ocr_languages');
+    return Array.isArray(res?.languages) ? res.languages : [];
+  } catch {
+    return [{ code: 'eng', sizeBytes: 0, bundled: true }];
+  }
+};
+
+export const downloadNativeOcrLanguage = async (
+  code: string,
+  osPlatform?: OsPlatform,
+): Promise<NativeOcrLanguagePack> => {
+  if (!isTauriAppPlatform() || osPlatform !== 'android') {
+    throw new Error('Downloading OCR language packs is supported on Android builds.');
+  }
+  return invoke<NativeOcrLanguagePack>('download_ocr_language', { payload: { code } });
+};
+
+export const deleteNativeOcrLanguage = async (
+  code: string,
+  osPlatform?: OsPlatform,
+): Promise<boolean> => {
+  if (!isTauriAppPlatform() || osPlatform !== 'android') {
+    return false;
+  }
+  const res = await invoke<{ deleted?: boolean }>('delete_ocr_language', { payload: { code } });
+  return Boolean(res?.deleted);
+};
+
 export const tryNativeOcrPdfPage = async (opts: {
   filePath?: string;
   pageIndex: number;

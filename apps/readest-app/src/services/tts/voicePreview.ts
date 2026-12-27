@@ -222,7 +222,8 @@ export const getNativeClient = (): NativeTTSClient => {
 const redactSecrets = (text: string): string =>
   text
     .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+/gi, 'Bearer [redacted]')
-    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, 'sk-[redacted]');
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, 'sk-[redacted]')
+    .replace(/\bAIza[A-Za-z0-9_-]{10,}/g, 'AIza[redacted]');
 
 export const formatVoicePreviewError = (error: unknown, engine?: string): string => {
   const raw = error instanceof Error ? error.message : String(error ?? '');

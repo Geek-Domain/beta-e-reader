@@ -47,6 +47,29 @@ pub(crate) async fn ocr_pdf_page<R: Runtime>(
 }
 
 #[command]
+pub(crate) async fn list_ocr_languages<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<ListOcrLanguagesResponse> {
+    app.native_bridge().list_ocr_languages()
+}
+
+#[command]
+pub(crate) async fn download_ocr_language<R: Runtime>(
+    app: AppHandle<R>,
+    payload: OcrLanguageCodeRequest,
+) -> Result<OcrLanguagePackInfo> {
+    app.native_bridge().download_ocr_language(payload)
+}
+
+#[command]
+pub(crate) async fn delete_ocr_language<R: Runtime>(
+    app: AppHandle<R>,
+    payload: OcrLanguageCodeRequest,
+) -> Result<DeleteOcrLanguageResponse> {
+    app.native_bridge().delete_ocr_language(payload)
+}
+
+#[command]
 pub(crate) async fn save_image_to_gallery<R: Runtime>(
     app: AppHandle<R>,
     payload: SaveImageToGalleryRequest,

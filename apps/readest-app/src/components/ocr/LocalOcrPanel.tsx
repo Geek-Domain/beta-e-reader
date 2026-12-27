@@ -5,13 +5,24 @@ import {
   clearBookOcrCache,
   getEffectiveOcrText,
   getOcrPage,
+  getPreferredOcrLang,
+  OCR_LANGUAGE_CATALOG,
   resetOcrPageToOriginal,
   runLocalOcr,
   saveOcrCorrection,
   searchBookOcr,
+  setPreferredOcrLang,
   type LocalOcrEngine,
   type LocalOcrPageResult,
 } from '@/services/ocr/localOcr';
+import { BackgroundOcrQueue, type BackgroundOcrProgress } from '@/services/ocr/ocrQueue';
+import {
+  deleteNativeOcrLanguage,
+  downloadNativeOcrLanguage,
+  listNativeOcrLanguages,
+  type NativeOcrLanguagePack,
+} from '@/utils/tauriPdfBridge';
+import type { OsPlatform } from '@/types/system';
 import { useTranslation } from '@/hooks/useTranslation';
 import Dialog from '@/components/Dialog';
 import { BoxedList } from '@/components/settings/primitives';
@@ -26,16 +37,24 @@ export const setLocalOcrDialogVisible = (visible: boolean) => {
 interface LocalOcrPanelProps {
   bookHash: string;
   pageIndex: number;
+  totalPages?: number;
+  osPlatform?: OsPlatform;
   pageImageAltText?: string;
   engine?: LocalOcrEngine;
+  autoBackgroundOcr?: boolean;
+  onToggleAutoBackgroundOcr?: (enabled: boolean) => void;
   onUseForSpeech?: (text: string) => void;
 }
 
 export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
   bookHash,
   pageIndex,
+  totalPages = 0,
+  osPlatform,
   pageImageAltText,
   engine,
+  autoBackgroundOcr = true,
+  onToggleAutoBackgroundOcr,
   onUseForSpeech,
 }) => {
   const _ = useTranslation();
@@ -47,13 +66,73 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
   const [running, setRunning] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
+  const [selectedLang, setSelectedLang] = useState(() => getPreferredOcrLang());
+  const [packsOpen, setPacksOpen] = useState(false);
+  const [installedPacks, setInstalledPacks] = useState<NativeOcrLanguagePack[]>([
+    { code: 'eng', sizeBytes: 0, bundled: true },
+  ]);
+  const [busyPack, setBusyPack] = useState<string | null>(null);
+  const [queueProgress, setQueueProgress] = useState<BackgroundOcrProgress | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const queueRef = useRef<BackgroundOcrQueue | null>(null);
 
   useEffect(() => {
     const stored = getOcrPage(bookHash, pageIndex);
     setEntry(stored);
     setDraft(getEffectiveOcrText(stored));
   }, [bookHash, pageIndex]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listNativeOcrLanguages(osPlatform).then((packs) => {
+      if (!cancelled && packs.length > 0) setInstalledPacks(packs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [osPlatform]);
+
+  useEffect(() => () => queueRef.current?.abort(), []);
+
+  const installedCodes = new Set(installedPacks.map((p) => p.code));
+
+  const handleLangChange = (value: string) => {
+    setSelectedLang(value);
+    setPreferredOcrLang(value);
+  };
+
+  const handleDownloadPack = async (code: string) => {
+    setBusyPack(code);
+    setStatusMessage('');
+    try {
+      const pack = await downloadNativeOcrLanguage(code, osPlatform);
+      setInstalledPacks((prev) => [...prev.filter((p) => p.code !== pack.code), pack]);
+      setStatusMessage(_('Installed {{lang}} offline OCR pack.', { lang: code }));
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error ? err.message : _('Failed to download OCR language pack.'),
+      );
+    } finally {
+      setBusyPack(null);
+    }
+  };
+
+  const handleDeletePack = async (code: string) => {
+    setBusyPack(code);
+    setStatusMessage('');
+    try {
+      await deleteNativeOcrLanguage(code, osPlatform);
+      setInstalledPacks((prev) => prev.filter((p) => p.code !== code));
+      if (selectedLang.split('+').includes(code)) {
+        handleLangChange('eng');
+      }
+      setStatusMessage(_('Removed {{lang}} OCR pack.', { lang: code }));
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : _('Failed to remove OCR pack.'));
+    } finally {
+      setBusyPack(null);
+    }
+  };
 
   const handleRunOcr = async () => {
     abortRef.current?.abort();
@@ -67,6 +146,7 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
         bookHash,
         pageIndex,
         pageImageAltText,
+        langHint: selectedLang,
         signal: controller.signal,
         onProgress: setProgress,
         engine,
@@ -86,6 +166,34 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
         setRunning(false);
       }
     }
+  };
+
+  const handleStartBackgroundQueue = () => {
+    if (totalPages <= 0) return;
+    queueRef.current?.abort();
+    const queue = new BackgroundOcrQueue({
+      totalPages,
+      initialPage: pageIndex,
+      yieldMs: 250,
+      isPageCached: (p) => Boolean(getOcrPage(bookHash, p)),
+      isPageScanned: async () => true,
+      runPageOcr: async (p, signal) => {
+        const res = await runLocalOcr({
+          bookHash,
+          pageIndex: p,
+          langHint: selectedLang,
+          signal,
+          engine,
+        });
+        if (p === pageIndex) {
+          setEntry(res);
+          setDraft(getEffectiveOcrText(res));
+        }
+      },
+      onProgress: setQueueProgress,
+    });
+    queueRef.current = queue;
+    void queue.start();
   };
 
   const handleCancel = () => {
@@ -125,6 +233,23 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
       </p>
 
       <div className='flex flex-wrap items-center gap-2'>
+        <label className='flex items-center gap-2 text-xs'>
+          <span className='opacity-75'>{_('Language')}</span>
+          <input
+            type='text'
+            aria-label={_('Active OCR language')}
+            list='ocr-lang-options'
+            className='input input-bordered input-xs h-9 w-28 text-xs'
+            value={selectedLang}
+            onChange={(e) => handleLangChange(e.target.value)}
+            placeholder='eng or eng+fra'
+          />
+          <datalist id='ocr-lang-options'>
+            {installedPacks.map((p) => (
+              <option key={p.code} value={p.code} />
+            ))}
+          </datalist>
+        </label>
         <button
           type='button'
           className='btn btn-primary btn-sm min-h-11'
@@ -164,6 +289,144 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
           <progress className='progress progress-primary w-full' value={progress} max={100} />
         </div>
       )}
+
+      {totalPages > 0 && (
+        <BoxedList title={_('Background Book OCR')} innerClassName='p-3 space-y-2 text-xs'>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <div className='flex flex-wrap gap-2'>
+              {(!queueProgress ||
+                queueProgress.state === 'idle' ||
+                queueProgress.state === 'done' ||
+                queueProgress.state === 'error') && (
+                <button
+                  type='button'
+                  className='btn btn-xs btn-outline min-h-9'
+                  onClick={handleStartBackgroundQueue}
+                >
+                  {_('Start Background OCR')}
+                </button>
+              )}
+              {queueProgress?.state === 'running' && (
+                <button
+                  type='button'
+                  className='btn btn-xs btn-outline min-h-9'
+                  onClick={() => queueRef.current?.pause()}
+                >
+                  {_('Pause')}
+                </button>
+              )}
+              {queueProgress?.state === 'paused' && (
+                <button
+                  type='button'
+                  className='btn btn-xs btn-primary min-h-9'
+                  onClick={() => queueRef.current?.resume()}
+                >
+                  {_('Resume')}
+                </button>
+              )}
+              {queueProgress &&
+                (queueProgress.state === 'running' || queueProgress.state === 'paused') && (
+                  <button
+                    type='button'
+                    className='btn btn-xs btn-ghost min-h-9'
+                    onClick={() => queueRef.current?.abort()}
+                  >
+                    {_('Stop')}
+                  </button>
+                )}
+            </div>
+            {onToggleAutoBackgroundOcr && (
+              <label className='flex cursor-pointer items-center gap-2'>
+                <input
+                  type='checkbox'
+                  className='toggle toggle-xs'
+                  checked={autoBackgroundOcr}
+                  onChange={(e) => onToggleAutoBackgroundOcr(e.target.checked)}
+                />
+                <span>{_('Auto-OCR scanned PDFs')}</span>
+              </label>
+            )}
+          </div>
+          {queueProgress && queueProgress.state !== 'idle' && (
+            <p className='opacity-75'>
+              {_('{{done}} / {{total}} pages processed ({{state}})', {
+                done: queueProgress.completed,
+                total: queueProgress.total,
+                state: queueProgress.state,
+              })}
+              {queueProgress.error ? ` · ${queueProgress.error}` : ''}
+            </p>
+          )}
+        </BoxedList>
+      )}
+
+      <BoxedList title={_('Offline Language Packs')} innerClassName='p-3 space-y-2 text-xs'>
+        <button
+          type='button'
+          className='btn btn-xs btn-ghost w-full justify-between'
+          onClick={() => setPacksOpen((v) => !v)}
+        >
+          <span>
+            {_('{{count}} installed (supports combos like eng+fra)', {
+              count: installedPacks.length,
+            })}
+          </span>
+          <span>{packsOpen ? _('Hide') : _('Manage')}</span>
+        </button>
+        {packsOpen && (
+          <div className='max-h-52 space-y-1.5 overflow-y-auto pt-1'>
+            {OCR_LANGUAGE_CATALOG.map((item) => {
+              const isInstalled = installedCodes.has(item.code);
+              const isBusy = busyPack === item.code;
+              return (
+                <div
+                  key={item.code}
+                  className='border-base-content/10 flex items-center justify-between gap-2 rounded border px-2 py-1.5'
+                >
+                  <div>
+                    <span className='font-medium'>{item.label}</span>{' '}
+                    <span className='opacity-60'>
+                      ({item.code} · {item.approxMb})
+                    </span>
+                  </div>
+                  <div className='flex items-center gap-1'>
+                    {isInstalled ? (
+                      <>
+                        <button
+                          type='button'
+                          className='btn btn-xs btn-ghost'
+                          onClick={() => handleLangChange(item.code)}
+                        >
+                          {_('Use')}
+                        </button>
+                        {item.code !== 'eng' && (
+                          <button
+                            type='button'
+                            className='btn btn-xs btn-ghost text-error'
+                            disabled={isBusy}
+                            onClick={() => void handleDeletePack(item.code)}
+                          >
+                            {_('Remove')}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type='button'
+                        className='btn btn-xs btn-outline'
+                        disabled={isBusy || osPlatform !== 'android'}
+                        onClick={() => void handleDownloadPack(item.code)}
+                      >
+                        {isBusy ? _('Downloading...') : _('Download')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </BoxedList>
 
       {entry && (
         <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>

@@ -18,7 +18,8 @@ use tauri::AppHandle;
 #[cfg(target_os = "android")]
 use tauri_plugin_fs::{FsExt, OpenOptions};
 use tauri_plugin_native_bridge::{
-    NativeBridgeExt, OcrPdfPageRequest, OcrPdfPageResponse, RenderPdfCoverRequest,
+    DeleteOcrLanguageResponse, ListOcrLanguagesResponse, NativeBridgeExt, OcrLanguageCodeRequest,
+    OcrLanguagePackInfo, OcrPdfPageRequest, OcrPdfPageResponse, RenderPdfCoverRequest,
     RenderPdfCoverResponse,
 };
 
@@ -75,6 +76,35 @@ pub async fn ocr_pdf_page<R: tauri::Runtime>(
     ensure_path_allowed(&app, &payload.file_path)?;
     app.native_bridge()
         .ocr_pdf_page(payload)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_ocr_languages<R: tauri::Runtime>(
+    app: AppHandle<R>,
+) -> Result<ListOcrLanguagesResponse, String> {
+    app.native_bridge()
+        .list_ocr_languages()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn download_ocr_language<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    payload: OcrLanguageCodeRequest,
+) -> Result<OcrLanguagePackInfo, String> {
+    app.native_bridge()
+        .download_ocr_language(payload)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_ocr_language<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    payload: OcrLanguageCodeRequest,
+) -> Result<DeleteOcrLanguageResponse, String> {
+    app.native_bridge()
+        .delete_ocr_language(payload)
         .map_err(|e| e.to_string())
 }
 

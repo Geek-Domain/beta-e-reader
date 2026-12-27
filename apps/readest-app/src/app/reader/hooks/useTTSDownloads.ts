@@ -4,7 +4,10 @@ import { isKokoroVoiceId } from '@/services/tts/providers/kokoro';
 import { isPersonalVoiceId } from '@/services/tts/providers/personal';
 import { isSupertonicVoiceId } from '@/services/tts/providers/supertonic';
 import { useBookDataStore } from '@/store/bookDataStore';
+import { useReaderStore } from '@/store/readerStore';
 import { useTranslation } from '@/hooks/useTranslation';
+import { classifyDocumentProfile } from '@/services/tts/documentProfile';
+import { matchSkippedSection, resolveAutoSkipRules } from '@/services/tts/sectionSkipProfile';
 import {
   chapterDownloadStatus,
   deriveDownloadChapters,
@@ -20,6 +23,7 @@ import { useTTSDownloadStore } from '@/store/ttsDownloadStore';
 export interface UseTTSDownloadsResult {
   supported: boolean;
   chapters: DownloadChapter[];
+  skippedChapterKeys?: Set<string>;
   statuses: Map<number, SectionCacheStatus>;
   cacheBytes: number;
   clearing: boolean;
@@ -198,11 +202,23 @@ export const useTTSDownloads = (
       if (autoQueuedBookRef.current === autoKey) return;
       autoQueuedBookRef.current = autoKey;
       setStatuses(nextStatuses);
+      const vs = useReaderStore.getState().getViewSettings(bookKey);
+      const bd = useBookDataStore.getState().getBookData(bookKey);
+      const detected = classifyDocumentProfile({
+        title: bd?.book?.title ?? '',
+        tocTitles: bd?.bookDoc?.toc?.map((t) => t.label ?? '') ?? [],
+      });
+      const skipRules = resolveAutoSkipRules(
+        vs?.ttsAutoSkipProfile,
+        detected.type,
+        vs?.ttsAutoSkipCustomRules,
+      );
       const candidates = isLocalVoice
         ? chapters.slice(Math.max(activeIdx, 0), Math.max(activeIdx, 0) + 3)
         : orderChaptersForQueue(chapters, activeSectionIndex);
       const pending = candidates.filter(
         (chapter) =>
+          !matchSkippedSection(chapter.label, undefined, skipRules) &&
           chapterDownloadStatus(chapter, nextStatuses) !== 'complete' &&
           !useTTSDownloadStore.getState().itemForChapter(bookHash, chapter.key),
       );
@@ -237,11 +253,24 @@ export const useTTSDownloads = (
   const downloadAll = useCallback(() => {
     if (!supported || clearingRef.current) return;
     userCancelledRef.current = false;
+    const vs = useReaderStore.getState().getViewSettings(bookKey);
+    const bd = useBookDataStore.getState().getBookData(bookKey);
+    const detected = classifyDocumentProfile({
+      title: bd?.book?.title ?? '',
+      tocTitles: bd?.bookDoc?.toc?.map((t) => t.label ?? '') ?? [],
+    });
+    const skipRules = resolveAutoSkipRules(
+      vs?.ttsAutoSkipProfile,
+      detected.type,
+      vs?.ttsAutoSkipCustomRules,
+    );
     const pending = orderChaptersForQueue(chapters, activeSectionIndex).filter(
-      (c) => chapterDownloadStatus(c, statuses) !== 'complete',
+      (c) =>
+        !matchSkippedSection(c.label, undefined, skipRules) &&
+        chapterDownloadStatus(c, statuses) !== 'complete',
     );
     ttsDownloadManager.queueAll(bookHash, pending);
-  }, [activeSectionIndex, bookHash, chapters, statuses, supported]);
+  }, [activeSectionIndex, bookHash, bookKey, chapters, statuses, supported]);
 
   const cancelChapter = useCallback(
     (chapter: DownloadChapter) => {
@@ -278,9 +307,29 @@ export const useTTSDownloads = (
     [statuses],
   );
 
+  const skippedChapterKeys = useMemo(() => {
+    const vs = useReaderStore.getState().getViewSettings(bookKey);
+    const bd = useBookDataStore.getState().getBookData(bookKey);
+    const detected = classifyDocumentProfile({
+      title: bd?.book?.title ?? '',
+      tocTitles: bd?.bookDoc?.toc?.map((t) => t.label ?? '') ?? [],
+    });
+    const skipRules = resolveAutoSkipRules(
+      vs?.ttsAutoSkipProfile,
+      detected.type,
+      vs?.ttsAutoSkipCustomRules,
+    );
+    const skipped = new Set<string>();
+    for (const c of chapters) {
+      if (matchSkippedSection(c.label, undefined, skipRules)) skipped.add(c.key);
+    }
+    return skipped;
+  }, [bookKey, chapters]);
+
   return {
     supported,
     chapters,
+    skippedChapterKeys,
     statuses,
     cacheBytes,
     clearing,

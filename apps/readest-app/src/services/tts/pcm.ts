@@ -72,3 +72,135 @@ export const applyEdgeFade = (
     samples[last - i]! *= gain;
   }
 };
+
+export type SilenceTrimMode = 'off' | 'gentle' | 'podcast';
+export type SilenceTimeMapPoint = [compressedSec: number, originalSec: number];
+
+const TRIM_PROFILES: Record<
+  Exclude<SilenceTrimMode, 'off'>,
+  { minRunSec: number; keepSec: number }
+> = {
+  gentle: { minRunSec: 0.35, keepSec: 0.18 },
+  podcast: { minRunSec: 0.22, keepSec: 0.1 },
+};
+
+/**
+ * Compress internal silent pauses inside a speech chunk while returning a
+ * piecewise-linear monotonic map from compressed output seconds back to the
+ * original media seconds so word-level highlights stay aligned.
+ */
+export const compressInternalSilence = (
+  samples: Float32Array,
+  sampleRate: number,
+  options: { mode?: SilenceTrimMode; threshold?: number } = {},
+): { samples: Float32Array; timeMap: SilenceTimeMapPoint[] } => {
+  const mode = options.mode ?? 'off';
+  const durationSec = sampleRate > 0 ? samples.length / sampleRate : 0;
+  if (mode === 'off' || samples.length === 0 || sampleRate <= 0) {
+    return {
+      samples,
+      timeMap: [
+        [0, 0],
+        [durationSec, durationSec],
+      ],
+    };
+  }
+  const threshold = options.threshold ?? DEFAULT_SILENCE_THRESHOLD;
+  const profile = TRIM_PROFILES[mode];
+  const minRunSamples = Math.max(1, Math.floor(profile.minRunSec * sampleRate));
+  const keepSamples = Math.max(1, Math.floor(profile.keepSec * sampleRate));
+  const xfadeSamples = Math.max(
+    1,
+    Math.min(Math.floor(0.005 * sampleRate), Math.floor(keepSamples / 2)),
+  );
+
+  // Collect [start, end) ranges of samples to keep.
+  const segments: Array<[number, number]> = [];
+  let segStart = 0;
+  let i = 0;
+  while (i < samples.length) {
+    if (Math.abs(samples[i]!) > threshold) {
+      i += 1;
+      continue;
+    }
+    let j = i;
+    while (j < samples.length && Math.abs(samples[j]!) <= threshold) {
+      j += 1;
+    }
+    const runLen = j - i;
+    const isInternal = i > 0 && j < samples.length;
+    if (isInternal && runLen > minRunSamples) {
+      const headKeep = Math.floor(keepSamples / 2);
+      const tailKeep = keepSamples - headKeep;
+      segments.push([segStart, i + headKeep]);
+      segStart = j - tailKeep;
+    }
+    i = j;
+  }
+  segments.push([segStart, samples.length]);
+
+  if (segments.length === 1 && segments[0]![0] === 0 && segments[0]![1] === samples.length) {
+    return {
+      samples,
+      timeMap: [
+        [0, 0],
+        [durationSec, durationSec],
+      ],
+    };
+  }
+
+  let totalOut = 0;
+  for (const [s, e] of segments) totalOut += e - s;
+  const out = new Float32Array(totalOut);
+  const timeMap: SilenceTimeMapPoint[] = [[0, 0]];
+  let writePos = 0;
+
+  for (let idx = 0; idx < segments.length; idx += 1) {
+    const [s, e] = segments[idx]!;
+    const slice = samples.subarray(s, e);
+    out.set(slice, writePos);
+
+    // Apply tiny linear crossfade at splice edges to avoid clicks.
+    if (idx > 0) {
+      const ramp = Math.min(xfadeSamples, slice.length);
+      for (let k = 0; k < ramp; k += 1) {
+        const g = k / ramp;
+        out[writePos + k]! *= g;
+      }
+    }
+    if (idx < segments.length - 1) {
+      const ramp = Math.min(xfadeSamples, slice.length);
+      for (let k = 0; k < ramp; k += 1) {
+        const g = k / ramp;
+        out[writePos + slice.length - 1 - k]! *= g;
+      }
+    }
+
+    writePos += slice.length;
+    if (idx === 0 && s > 0) {
+      timeMap.push([0, s / sampleRate]);
+    }
+    timeMap.push([writePos / sampleRate, e / sampleRate]);
+  }
+
+  return { samples: out, timeMap };
+};
+
+export const mapCompressedTimeToOriginal = (
+  compressedSec: number,
+  timeMap?: SilenceTimeMapPoint[],
+): number => {
+  if (!timeMap || timeMap.length < 2) return compressedSec;
+  if (compressedSec <= timeMap[0]![0]) return timeMap[0]![1];
+  for (let i = 1; i < timeMap.length; i += 1) {
+    const [c0, o0] = timeMap[i - 1]!;
+    const [c1, o1] = timeMap[i]!;
+    if (compressedSec <= c1) {
+      const span = c1 - c0;
+      if (span <= 0) return o1;
+      const ratio = (compressedSec - c0) / span;
+      return o0 + ratio * (o1 - o0);
+    }
+  }
+  return timeMap[timeMap.length - 1]![1];
+};

@@ -20,6 +20,9 @@ import {
 import { DEFAULT_SENTENCE_GAP_SEC } from '@/services/tts/EdgeTTSClient';
 import { DEFAULT_PARAGRAPH_GAP_SEC, TTSLoopState } from '@/services/tts/TTSController';
 import { scaleGapForRate } from '@/services/tts/gap';
+import { classifyDocumentProfile } from '@/services/tts/documentProfile';
+import { resolveAutoSkipRules } from '@/services/tts/sectionSkipProfile';
+import type { SilenceTrimMode } from '@/services/tts/pcm';
 import { eventDispatcher } from '@/utils/event';
 import { genSSMLRaw, parseSSMLLang } from '@/utils/ssml';
 import { throttle } from '@/utils/throttle';
@@ -889,6 +892,37 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     );
   }, [viewSettings?.ttsSkipInlineAnnotations]);
 
+  useEffect(() => {
+    const ctrl = ttsControllerRef.current;
+    if (!ctrl) return;
+    ctrl.setSilenceTrimMode((viewSettings?.ttsSilenceTrimMode as SilenceTrimMode) ?? 'off');
+  }, [ttsController, viewSettings?.ttsSilenceTrimMode]);
+
+  useEffect(() => {
+    ttsSessionManager.setSleepFadeOut(viewSettings?.ttsSleepFadeOut !== false);
+  }, [viewSettings?.ttsSleepFadeOut]);
+
+  useEffect(() => {
+    const ctrl = ttsControllerRef.current;
+    if (!ctrl) return;
+    const bookData = useBookDataStore.getState().getBookData(bookKey);
+    const detected = classifyDocumentProfile({
+      title: bookData?.book?.title ?? '',
+      tocTitles: bookData?.bookDoc?.toc?.map((t) => t.label ?? '') ?? [],
+    });
+    const rules = resolveAutoSkipRules(
+      viewSettings?.ttsAutoSkipProfile,
+      detected.type,
+      viewSettings?.ttsAutoSkipCustomRules,
+    );
+    ctrl.setAutoSkipRules(rules);
+  }, [
+    bookKey,
+    ttsController,
+    viewSettings?.ttsAutoSkipProfile,
+    viewSettings?.ttsAutoSkipCustomRules,
+  ]);
+
   // handleStop (defined before handleTTSSpeak/handleTTSStop which reference it)
   const handleStop = useCallback(
     async (bookKey: string) => {
@@ -1297,8 +1331,11 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
   // again at schedule time gave base/rate^1.6 (#5750).
   const applyRateScaledGaps = useCallback(
     (rate: number) => {
-      const sentenceGap = scaleGapForRate(DEFAULT_SENTENCE_GAP_SEC, rate);
-      const paragraphGap = scaleGapForRate(DEFAULT_PARAGRAPH_GAP_SEC, rate);
+      const currentVs = getViewSettings(bookKey);
+      const trimMode = (currentVs?.ttsSilenceTrimMode as SilenceTrimMode) ?? 'off';
+      const trimFactor = trimMode === 'podcast' ? 0.5 : trimMode === 'gentle' ? 0.7 : 1;
+      const sentenceGap = scaleGapForRate(DEFAULT_SENTENCE_GAP_SEC, rate) * trimFactor;
+      const paragraphGap = scaleGapForRate(DEFAULT_PARAGRAPH_GAP_SEC, rate) * trimFactor;
       // Live: both are read at schedule time, so neither needs a restart.
       ttsControllerRef.current?.setSentenceGap(sentenceGap);
       ttsControllerRef.current?.setParagraphGap(paragraphGap);

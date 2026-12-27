@@ -354,9 +354,14 @@ async function updateGlobalRule(
 async function removeGlobalRule(envConfig: EnvConfigType, ruleId: string): Promise<void> {
   const { settings } = useSettingsStore.getState();
   const globalRules = settings.globalViewSettings.proofreadRules || [];
+  const now = Date.now();
 
-  const filteredRules = globalRules.filter((r) => r.id !== ruleId);
-  await updateGlobalSettings(envConfig, filteredRules);
+  // Tombstone instead of hard-removing so free cross-device sync propagates
+  // deletions instead of resurrecting deleted library-scope rules.
+  const tombstonedRules = globalRules.map((r) =>
+    r.id === ruleId ? { ...r, deletedAt: now, updatedAt: now } : r,
+  );
+  await updateGlobalSettings(envConfig, tombstonedRules);
 }
 
 async function updateGlobalSettings(
