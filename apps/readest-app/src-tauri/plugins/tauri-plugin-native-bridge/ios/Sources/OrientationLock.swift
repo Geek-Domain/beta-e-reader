@@ -45,9 +45,11 @@ enum OrientationLock {
     let shouldLock = mask != .all && mask.contains(current)
     guard shouldLock != locked else { return }
     locked = shouldLock
+    #if compiler(>=6.2)
     for window in scene.windows {
       window.rootViewController?.setNeedsUpdateOfPrefersInterfaceOrientationLocked()
     }
+    #endif
   }
 
   private static func maskFor(_ orientation: UIInterfaceOrientation) -> UIInterfaceOrientationMask {

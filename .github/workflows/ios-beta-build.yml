@@ -25,7 +25,7 @@ permissions:
 jobs:
   build-ios-unsigned:
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
-    timeout-minutes: 50
+    timeout-minutes: 90
     env:
       NEXT_PUBLIC_BUILDING_HUB: 'true'
       BUILDING_HUB_PREVIEW: '1'
