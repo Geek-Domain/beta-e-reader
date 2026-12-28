@@ -4,11 +4,13 @@
 
 An Android reader for EPUB and PDF books with a personal library, reading themes, PDF Reflow, offline OCR, and neural narration. Geek-Domain maintains this independent modification of [Readest](https://github.com/readest/readest). The original project and contributors retain their respective credits.
 
-## Watch the feature tour
+## Watch the app walkthrough & voice demo
 
-[![Watch the βeta E-Reader narrated feature tour](docs/branding/beta-e-reader-demo-poster.jpg)](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-Demo.mp4)
+[![Watch the βeta E-Reader full app walkthrough and live voice demo](docs/branding/beta-e-reader-walkthrough-poster.jpg)](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-Walkthrough.mp4)
 
-*Click the preview above to watch or download the narrated HD demo (1:28, 720p MP4 — [direct download](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-Demo.mp4) · [repository copy](docs/branding/beta-e-reader-demo.mp4)).*
+*Full step-by-step interface guide (3:00, 720p MP4 — [direct download](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-Walkthrough.mp4) · [repository copy](docs/branding/beta-e-reader-walkthrough.mp4)): Settings → Voice Library, Gemini TTS (free BYOK) & OmniRoute key setup, Voice Studio imports, all 6 voice sources, two live voice previews, and a 16-second in-book playback demo with word-by-word highlighting.*
+
+*Looking for a quick overview? Watch the shorter [1:28 feature tour](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-Demo.mp4) ([repository copy](docs/branding/beta-e-reader-demo.mp4)).*
 
 ## Try the reader
 
