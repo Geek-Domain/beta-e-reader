@@ -7,7 +7,7 @@
   },
   "bundle": {
     "iOS": {
-      "developmentTeam": "",
+      "developmentTeam": "UNSIGNED00",
       "infoPlist": "./Info-ios-beta.plist",
       "minimumSystemVersion": "16.4"
     }

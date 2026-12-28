@@ -88,18 +88,33 @@ jobs:
 
       - name: Hydrate Tauri iOS project & apply sideload config
         run: |
+          set -euo pipefail
           APPLE_DIR="apps/readest-app/src-tauri/gen/apple"
-          cp "$APPLE_DIR/project.yml" /tmp/upstream-project.yml
-          cp "$APPLE_DIR/Readest_iOS/Readest_iOS.entitlements" /tmp/upstream.entitlements
+          rm -rf /tmp/tracked-apple
+          cp -R "$APPLE_DIR" /tmp/tracked-apple
           # Deep-merge beta iOS config into ephemeral tauri.conf.json so tauri ios init,
           # tauri ios xcode-script, and Rust tauri-build all use com.geekdomain.betaereader.
           python3 tools/building-hub/prepare-ios-sideload.py --merge-tauri-conf
-          # Generate missing untracked Tauri iOS scaffolding (Sources/, LaunchScreen, Info.plist).
+          # Remove tracked partial gen/apple so tauri ios init generates full Sources/,
+          # Externals/, assets/, LaunchScreen.storyboard, and Info.plist cleanly.
+          rm -rf "$APPLE_DIR"
           cd apps/readest-app
-          pnpm exec tauri ios init --ci || true
+          pnpm exec tauri ios init --ci
           cd "$GITHUB_WORKSPACE"
-          # Restore tracked project.yml baseline before patching deterministically for unsigned sideload.
-          cp /tmp/upstream-project.yml "$APPLE_DIR/project.yml"
+          # Restore tracked Readest_iOS, SentrySupport, and project.yml baseline, then patch for unsigned sideload.
+          for d in Readest_iOS SentrySupport; do
+            if [ -d "/tmp/tracked-apple/$d" ]; then
+              rm -rf "$APPLE_DIR/$d"
+              cp -R "/tmp/tracked-apple/$d" "$APPLE_DIR/$d"
+            fi
+          done
+          # Preserve generated Info.plist base (with document types) if tauri ios init used productName dir.
+          GEN_PLIST=$(find "$APPLE_DIR" -maxdepth 2 -name "Info.plist" -path "*_iOS/*" | head -n 1 || true)
+          if [ -n "$GEN_PLIST" ] && [ ! -f "$APPLE_DIR/Readest_iOS/Info.plist" ]; then
+            cp "$GEN_PLIST" "$APPLE_DIR/Readest_iOS/Info.plist"
+          fi
+          cp /tmp/tracked-apple/project.yml "$APPLE_DIR/project.yml"
+          mkdir -p "$APPLE_DIR/Readest_iOS"
           python3 tools/building-hub/prepare-ios-sideload.py --prepare --build-number "${{ steps.meta.outputs.build_num }}"
           cd "$APPLE_DIR"
           xcodegen generate --spec project.yml

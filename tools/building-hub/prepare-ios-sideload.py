@@ -81,7 +81,7 @@ def patch_project_yml(yml_text: str, version: str, build_num: str) -> str:
         out,
     )
     out = re.sub(
-        r"(DEVELOPMENT_TEAM:\s*)J5W48D69VR\b",
+        r"(DEVELOPMENT_TEAM:\s*)(?:J5W48D69VR|UNSIGNED00)\b",
         r'\1""',
         out,
     )
@@ -228,6 +228,8 @@ def prepare(root: Path, build_num: str) -> None:
     project_yml.write_text(patched, encoding="utf-8")
 
     write_empty_entitlements(apple_dir / "Readest_iOS/Readest_iOS.entitlements")
+    (apple_dir / "Externals").mkdir(parents=True, exist_ok=True)
+    (apple_dir / "assets").mkdir(parents=True, exist_ok=True)
     install_ios_appicon(root, apple_dir)
     merge_info_plist(
         apple_dir / "Readest_iOS/Info.plist",
@@ -296,6 +298,7 @@ def self_test() -> None:
     patched = patch_project_yml(orig, version, "12032")
     assert f"PRODUCT_BUNDLE_IDENTIFIER: {BUNDLE_ID}" in patched
     assert "J5W48D69VR" not in patched
+    assert "UNSIGNED00" not in patched
     assert "ShareExtension:" not in patched
     assert "ReadestWidget:" not in patched
     assert "CarPlayBootstrap.m" in patched  # inside excludes
@@ -315,7 +318,7 @@ def self_test() -> None:
         assert merged_conf["identifier"] == BUNDLE_ID
         assert merged_conf["productName"] == DISPLAY_NAME
         assert merged_conf["build"]["beforeBuildCommand"] == ""
-        assert merged_conf["bundle"]["iOS"]["developmentTeam"] == ""
+        assert merged_conf["bundle"]["iOS"]["developmentTeam"] == "UNSIGNED00"
         assert merged_conf["bundle"]["iOS"]["infoPlist"] == "./Info-ios-beta.plist"
 
         tmp_plist = Path(td) / "Info.plist"
