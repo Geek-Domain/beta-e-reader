@@ -2,15 +2,23 @@
 
 # βeta E-Reader
 
-An Android reader for EPUB and PDF books with a personal library, reading themes and optional narration. Geek-Domain maintains this independent modification of [Readest](https://github.com/readest/readest). The original project and contributors retain their respective credits.
+An Android reader for EPUB and PDF books with a personal library, reading themes, PDF Reflow, offline OCR, and neural narration. Geek-Domain maintains this independent modification of [Readest](https://github.com/readest/readest). The original project and contributors retain their respective credits.
+
+## Watch the feature tour
+
+[![Watch the βeta E-Reader narrated feature tour](docs/branding/beta-e-reader-demo-poster.jpg)](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-Demo.mp4)
+
+*Click the preview above to watch or download the narrated HD demo (1:28, 720p MP4 — [direct download](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-Demo.mp4) · [repository copy](docs/branding/beta-e-reader-demo.mp4)).*
 
 ## Try the reader
 
-[Download the Android preview (0.12.24)](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.24-beta-reader/Beta-E-Reader-0.12.24-arm64.apk) for ARM64 devices running Android 8 or later. [Release notes and checksums](https://github.com/Geek-Domain/beta-e-reader/releases/tag/v0.12.24-beta-reader) cover the checks performed and remaining limitations. To keep your library, update the existing playback preview in place. Back up your books before testing.
+[Download the Android preview (0.12.32)](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-0.12.32-arm64.apk) for ARM64 devices running Android 8 or later. [Release notes and checksums](https://github.com/Geek-Domain/beta-e-reader/releases/tag/v0.12.32-beta-reader) cover the checks performed and remaining limitations. To keep your library, update the existing playback preview in place. Back up your books before testing.
 
-* Swipe right for the next page and left for the previous page in the Android paginated reader. Scrolling mode keeps its usual gestures.
-* Select **Resume** to return to your book. Open **Health check** to test audio output or inspect installed offline voices.
-* Edge narration uses an online service and sends text for speech synthesis. Choose an installed offline voice for private reading. Voice files and personal recordings are separate from the source distribution.
+* **Reading & layout:** Swipe left to advance to the next page and right to go back in paginated mode, with configurable page-turn animations and a reverse-swipe toggle.
+* **PDF Reflow & offline OCR:** Reflow dense multi-column PDFs into clean single-column text with adjustable typography and themes. Run on-device Tesseract OCR across 21 downloadable language packs (with background book OCR) without uploading pages.
+* **Offline & cloud narration:** Listen privately offline with 27 Kokoro and 10 Supertonic neural voices, clone a personal voice from a 10-second recording in Voice Studio, or connect free Edge TTS and Gemini TTS (BYOK). Online providers send text for speech synthesis; offline voices and personal recordings stay on your device.
+* **Smart listening:** Word-by-word highlighting, natural date and range reading, Novel and Academic auto-skip profiles (skipping headers, page numbers, website links, and reference lists), Commute Mode, silence trimming, and sleep timer fade-out.
+* **Sync & privacy:** Free end-to-end encrypted cross-device sync (AES-256-GCM) via WebDAV, Google Drive (`appDataFolder` BYOK), or your own self-hosted HTTP server, plus Private Collections and local Health Check diagnostics.
 
 ## Source map
 
