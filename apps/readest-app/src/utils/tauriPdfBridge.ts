@@ -173,6 +173,15 @@ export const deleteNativeOcrLanguage = async (
   return Boolean(res?.deleted);
 };
 
+const normalizeOcrFilePath = (raw: string): string => {
+  if (!raw.startsWith('file://')) return raw;
+  try {
+    return decodeURIComponent(new URL(raw).pathname);
+  } catch {
+    return raw.slice('file://'.length);
+  }
+};
+
 export const tryNativeOcrPdfPage = async (opts: {
   filePath?: string;
   pageIndex: number;
@@ -191,9 +200,10 @@ export const tryNativeOcrPdfPage = async (opts: {
   ) {
     return null;
   }
+  const normalizedPath = normalizeOcrFilePath(filePath);
   return invoke<NativeOcrPdfPageResponse>('ocr_pdf_page', {
     payload: {
-      filePath,
+      filePath: normalizedPath,
       pageIndex: Math.max(0, Math.floor(pageIndex)),
       maxLongEdge,
       ...(lang ? { lang } : {}),

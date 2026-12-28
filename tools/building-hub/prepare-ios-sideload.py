@@ -111,6 +111,7 @@ def patch_project_yml(yml_text: str, version: str, build_num: str) -> str:
 
     # Remove CarPlay.framework / WidgetKit.framework from main app and add Vision + PDFKit.
     out = out.replace("      - sdk: CarPlay.framework\n", "")
+    out = out.replace("      - sdk: WidgetKit.framework\n", "")
     if "Vision.framework" not in out:
         out = out.replace(
             "      - sdk: WebKit.framework\n",
@@ -277,6 +278,22 @@ def verify_ipa(ipa_path: Path) -> None:
         if appex:
             raise AssertionError(f"Unexpected embedded extensions (should be 0 for free Apple ID sideload): {appex[:5]}")
 
+        # Reject invalid framework stubs (e.g. Sentry.framework MinimumOSVersion 100.0) that break sideloaders.
+        fw_plists = [
+            n
+            for n in names
+            if n.startswith(app_prefix + "Frameworks/")
+            and n.endswith(".framework/Info.plist")
+        ]
+        for fw_plist in fw_plists:
+            fw_info = plistlib.loads(zf.read(fw_plist))
+            fw_min = str(fw_info.get("MinimumOSVersion", ""))
+            major_part = fw_min.split(".", 1)[0]
+            if major_part.isdigit() and int(major_part) >= 50:
+                raise AssertionError(
+                    f"Embedded framework {fw_plist} has invalid MinimumOSVersion={fw_min!r} (breaks sideloading)"
+                )
+
         info_name = app_prefix + "Info.plist"
         if info_name not in names:
             raise AssertionError(f"Missing {info_name} inside IPA")
@@ -385,6 +402,23 @@ def self_test() -> None:
             zf.writestr("Payload/BetaEReader.app/assets/_next/static/chunks/app.js", b"console.log(1)")
             zf.writestr("Payload/BetaEReader.app/Assets.car", b"CAR")
         verify_ipa(fake_ipa)
+
+        bad_ipa = Path(td) / "bad_sentry.ipa"
+        with zipfile.ZipFile(bad_ipa, "w") as zf:
+            zf.writestr("Payload/BetaEReader.app/Info.plist", plistlib.dumps(info))
+            zf.writestr("Payload/BetaEReader.app/BetaEReader", b"MACHO")
+            zf.writestr("Payload/BetaEReader.app/assets/index.html", b"<html></html>")
+            zf.writestr("Payload/BetaEReader.app/Assets.car", b"CAR")
+            zf.writestr(
+                "Payload/BetaEReader.app/Frameworks/Sentry.framework/Info.plist",
+                plistlib.dumps({"CFBundleIdentifier": "io.sentry.Sentry", "MinimumOSVersion": "100.0"}),
+            )
+        rejected = False
+        try:
+            verify_ipa(bad_ipa)
+        except AssertionError as exc:
+            rejected = "MinimumOSVersion='100.0'" in str(exc)
+        assert rejected, "verify_ipa did not reject MinimumOSVersion=100.0 framework stub"
 
     print("SELF_TEST=OK")
 

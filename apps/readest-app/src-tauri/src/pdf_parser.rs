@@ -14,7 +14,7 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Url};
 #[cfg(target_os = "android")]
 use tauri_plugin_fs::{FsExt, OpenOptions};
 use tauri_plugin_native_bridge::{
@@ -68,11 +68,25 @@ pub async fn render_pdf_cover<R: tauri::Runtime>(
         .map_err(|e| e.to_string())
 }
 
+fn normalize_ocr_file_path(raw: &str) -> String {
+    if raw.starts_with("file://") {
+        if let Ok(url) = Url::parse(raw) {
+            if let Ok(path) = url.to_file_path() {
+                if let Some(s) = path.to_str() {
+                    return s.to_string();
+                }
+            }
+        }
+    }
+    raw.to_string()
+}
+
 #[tauri::command]
 pub async fn ocr_pdf_page<R: tauri::Runtime>(
     app: AppHandle<R>,
-    payload: OcrPdfPageRequest,
+    mut payload: OcrPdfPageRequest,
 ) -> Result<OcrPdfPageResponse, String> {
+    payload.file_path = normalize_ocr_file_path(&payload.file_path);
     ensure_path_allowed(&app, &payload.file_path)?;
     app.native_bridge()
         .ocr_pdf_page(payload)

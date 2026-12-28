@@ -43,7 +43,7 @@ describe('tauriPdfBridge iOS Apple Vision OCR support', () => {
     });
 
     const iosRes = await tryNativeOcrPdfPage({
-      filePath: 'file:///var/mobile/Containers/book.pdf',
+      filePath: 'file:///var/mobile/Containers/My%20Book.pdf',
       pageIndex: 2,
       lang: 'eng+fra',
       osPlatform: 'ios',
@@ -51,7 +51,7 @@ describe('tauriPdfBridge iOS Apple Vision OCR support', () => {
     expect(iosRes?.text).toBe('Hello Vision');
     expect(invokeMock).toHaveBeenCalledWith('ocr_pdf_page', {
       payload: {
-        filePath: 'file:///var/mobile/Containers/book.pdf',
+        filePath: '/var/mobile/Containers/My Book.pdf',
         pageIndex: 2,
         maxLongEdge: 2200,
         lang: 'eng+fra',

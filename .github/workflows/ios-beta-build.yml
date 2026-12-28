@@ -200,6 +200,13 @@ jobs:
           STAGE_DIR=$(mktemp -d)
           mkdir -p "$STAGE_DIR/Payload"
           cp -R "$APP_PATH" "$STAGE_DIR/Payload/"
+          otool -L "$APP_PATH/$BIN_NAME" > /tmp/otool_l.txt
+          SENTRY_FW="$STAGE_DIR/Payload/$(basename "$APP_PATH")/Frameworks/Sentry.framework"
+          if [ -d "$SENTRY_FW" ] && ! grep -q "Sentry.framework" /tmp/otool_l.txt; then
+            echo "Stripping unreferenced Sentry.framework stub (MinimumOSVersion=100.0)"
+            rm -rf "$SENTRY_FW"
+            rmdir "$STAGE_DIR/Payload/$(basename "$APP_PATH")/Frameworks" 2>/dev/null || true
+          fi
           OUT_DIR="$GITHUB_WORKSPACE/dist-ios"
           mkdir -p "$OUT_DIR"
           IPA_PATH="$OUT_DIR/${{ steps.meta.outputs.ipa_name }}"
