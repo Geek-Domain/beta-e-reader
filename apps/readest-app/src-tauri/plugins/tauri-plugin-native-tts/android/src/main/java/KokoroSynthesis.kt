@@ -18,7 +18,7 @@ class KokoroModelFiles(private val root: File) {
 
   fun installed(): Boolean {
     val verified = runCatching { File(directory, "verified").readText() }.getOrNull()
-    if (verified != KokoroModelPin.SHA256) return false
+    if (verified == null || verified !in KokoroModelPin.ACCEPTED_INSTALLED_SHA256S) return false
     return KokoroModelPin.REQUIRED_FILES.all { name ->
       File(directory, name).let { it.isFile && it.length() > 0L }
     }

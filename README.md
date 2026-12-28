@@ -14,7 +14,7 @@ An Android reader for EPUB and PDF books with a personal library, reading themes
 
 ## Try the reader
 
-[Download the Android preview (0.12.32)](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.32-beta-reader/Beta-E-Reader-0.12.32-arm64.apk) for ARM64 devices running Android 8 or later. [Release notes and checksums](https://github.com/Geek-Domain/beta-e-reader/releases/tag/v0.12.32-beta-reader) cover the checks performed and remaining limitations. To keep your library, update the existing playback preview in place. Back up your books before testing.
+[Download the Android preview (0.12.33)](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.33-beta-reader/Beta-E-Reader-0.12.33-arm64.apk) for ARM64 devices running Android 8 or later. [Release notes and checksums](https://github.com/Geek-Domain/beta-e-reader/releases/tag/v0.12.33-beta-reader) cover the checks performed and remaining limitations. To keep your library, update the existing playback preview in place. Back up your books before testing.
 
 * **Reading & layout:** Swipe left to advance to the next page and right to go back in paginated mode, with configurable page-turn animations and a reverse-swipe toggle.
 * **PDF Reflow & offline OCR:** Reflow dense multi-column PDFs into clean single-column text with adjustable typography and themes. Run on-device Tesseract OCR across 21 downloadable language packs (with background book OCR) without uploading pages.

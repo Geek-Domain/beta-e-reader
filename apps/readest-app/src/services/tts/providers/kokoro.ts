@@ -15,7 +15,7 @@ import {
 
 import { decodeNativeWavBase64, synthesizeBoundedWavChunks } from './wavChunks';
 
-export const KOKORO_MODEL_BYTES = 132353410;
+export const KOKORO_MODEL_BYTES = 132371493;
 export const KOKORO_MODEL_ID = 'kokoro-int8-multi-lang-v1_0';
 
 export interface KokoroVoiceStatus {

@@ -122,7 +122,7 @@ describe('KokoroSpeechProvider and UserSpeechProvider routing', () => {
       .mockResolvedValueOnce({
         supported: true,
         installed: true,
-        modelBytes: 132353410,
+        modelBytes: 132371493,
         modelId: 'kokoro-int8-multi-lang-v1_0',
       })
       .mockResolvedValueOnce(undefined);
@@ -146,7 +146,7 @@ describe('KokoroSpeechProvider and UserSpeechProvider routing', () => {
         return {
           supported: true,
           installed: true,
-          modelBytes: 132353410,
+          modelBytes: 132371493,
           modelId: 'kokoro-int8-multi-lang-v1_0',
         };
       }
@@ -297,7 +297,7 @@ describe('KokoroSpeechProvider and UserSpeechProvider routing', () => {
         return {
           supported: true,
           installed: true,
-          modelBytes: 132353410,
+          modelBytes: 132371493,
           modelId: 'kokoro-int8-multi-lang-v1_0',
         };
       }
