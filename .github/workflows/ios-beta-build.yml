@@ -129,6 +129,37 @@ jobs:
             exit 1
           fi
 
+      - name: Build ARM64 Rust static library (libapp.a)
+        env:
+          TAURI_CLI_NO_TELEMETRY: '1'
+        run: |
+          set -euo pipefail
+          test -f apps/readest-app/out/index.html
+          test -d apps/readest-app/out/_next/static/chunks
+          IPHONEOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          export IPHONEOS_DEPLOYMENT_TARGET="16.4"
+          export CFLAGS_aarch64_apple_ios="-isysroot $IPHONEOS_SDK -miphoneos-version-min=16.4"
+          export CXXFLAGS_aarch64_apple_ios="-isysroot $IPHONEOS_SDK -miphoneos-version-min=16.4"
+          export OBJC_INCLUDE_PATH_aarch64_apple_ios="$IPHONEOS_SDK/usr/include"
+          export CFLAGS_x86_64_apple_darwin="-isysroot $MACOS_SDK"
+          export CXXFLAGS_x86_64_apple_darwin="-isysroot $MACOS_SDK"
+          export RUST_BACKTRACE=1
+          cd apps/readest-app/src-tauri
+          cargo build --target aarch64-apple-ios --features tauri/custom-protocol --lib --release
+          cd "$GITHUB_WORKSPACE"
+          LIB_SRC="target/aarch64-apple-ios/release/libreadestlib.a"
+          if [ ! -f "$LIB_SRC" ]; then
+            LIB_SRC="apps/readest-app/src-tauri/target/aarch64-apple-ios/release/libreadestlib.a"
+          fi
+          test -f "$LIB_SRC"
+          ls -lh "$LIB_SRC"
+          nm -gU "$LIB_SRC" | grep -q "start_app"
+          DEST="apps/readest-app/src-tauri/gen/apple/Externals/arm64/release"
+          mkdir -p "$DEST"
+          cp -f "$LIB_SRC" "$DEST/libapp.a"
+          ls -lh "$DEST/libapp.a"
+
       - name: Build unsigned ARM64 iOS app via xcodebuild
         env:
           TAURI_CLI_NO_TELEMETRY: '1'

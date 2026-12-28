@@ -135,11 +135,12 @@ def patch_project_yml(yml_text: str, version: str, build_num: str) -> str:
     if "CODE_SIGNING_ALLOWED" not in out:
         out = out.replace(marker, inject, 1)
 
-    # Ensure any stale --config flag injected by older versions is removed;
-    # tauri ios xcode-script reads the merged src-tauri/tauri.conf.json directly.
-    out = out.replace(
-        "pnpm tauri ios xcode-script -v --config src-tauri/tauri.ios-beta.conf.json ",
-        "pnpm tauri ios xcode-script -v ",
+    # Replace `tauri ios xcode-script` (which panics outside `tauri ios build` waiting for a
+    # WebSocket server-addr IPC file) with a verification check against the prebuilt libapp.a.
+    out = re.sub(
+        r"      - script: pnpm tauri ios xcode-script[^\n]*\n",
+        '      - script: test -f "${SRCROOT}/Externals/arm64/${CONFIGURATION}/libapp.a" && echo "Using prebuilt Externals/arm64/${CONFIGURATION}/libapp.a"\n',
+        out,
     )
 
     # Remove ShareExtension and ReadestWidget top-level targets completely so Xcode doesn't build/sign them.
@@ -278,8 +279,15 @@ def verify_ipa(ipa_path: Path) -> None:
 
         has_chunks = any("_next/static/chunks/" in n for n in names)
         has_index = any(n.endswith("/index.html") for n in names)
-        if not (has_chunks or has_index):
-            raise AssertionError("No embedded frontend web assets found inside .app bundle!")
+        exec_name = info.get("CFBundleExecutable", "")
+        exec_entry = app_prefix + exec_name if exec_name else ""
+        exec_size = zf.getinfo(exec_entry).file_size if exec_entry in names else 0
+        # Tauri v2 with `tauri/custom-protocol` embeds frontendDist inside the compiled Mach-O
+        # binary (compressed), so either loose web files or a substantial embedded binary is valid.
+        if not (has_chunks or has_index or exec_size >= 5_000_000):
+            raise AssertionError(
+                f"No embedded frontend web assets found inside .app bundle (exec={exec_entry}, size={exec_size})!"
+            )
 
         has_icon = any("AppIcon" in n and n.endswith(".png") for n in names) or any(
             n.endswith("Assets.car") for n in names
@@ -288,7 +296,7 @@ def verify_ipa(ipa_path: Path) -> None:
             raise AssertionError("No AppIcon PNG or Assets.car found inside .app bundle!")
 
     print(f"IPA_VERIFIED=OK path={ipa_path} size={size} sha256={sha256}")
-    print(f"IPA_INFO id={bid} name={dname} minOS={min_os} bg={bg} chunks={has_chunks} index={has_index}")
+    print(f"IPA_INFO id={bid} name={dname} minOS={min_os} bg={bg} chunks={has_chunks} index={has_index} execSize={exec_size}")
 
 
 def self_test() -> None:
@@ -305,7 +313,8 @@ def self_test() -> None:
     assert "Vision.framework" in patched
     assert "PDFKit.framework" in patched
     assert "CODE_SIGNING_ALLOWED: \"NO\"" in patched
-    assert "--config src-tauri/tauri.ios-beta.conf.json" not in patched
+    assert "xcode-script" not in patched
+    assert "Using prebuilt Externals/arm64/${CONFIGURATION}/libapp.a" in patched
     assert "com.bilingify.readest" not in "\n".join(
         line for line in patched.splitlines() if not line.lstrip().startswith("#")
     )
