@@ -2,7 +2,7 @@
 
 # βeta E-Reader
 
-An Android reader for EPUB and PDF books with a personal library, reading themes, PDF Reflow, offline OCR, and neural narration. Geek-Domain maintains this independent modification of [Readest](https://github.com/readest/readest). The original project and contributors retain their respective credits.
+An Android and iOS reader for EPUB and PDF books with a personal library, reading themes, PDF Reflow, offline OCR, and neural narration. Geek-Domain maintains this independent modification of [Readest](https://github.com/readest/readest). The original project and contributors retain their respective credits.
 
 ## Watch the app walkthrough & voice demo
 
@@ -14,7 +14,15 @@ An Android reader for EPUB and PDF books with a personal library, reading themes
 
 ## Try the reader
 
-[Download the Android preview (0.12.33)](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.33-beta-reader/Beta-E-Reader-0.12.33-arm64.apk) for ARM64 devices running Android 8 or later. [Release notes and checksums](https://github.com/Geek-Domain/beta-e-reader/releases/tag/v0.12.33-beta-reader) cover the checks performed and remaining limitations. To keep your library, update the existing playback preview in place. Back up your books before testing.
+Download **βeta E-Reader 0.12.33** from [GitHub Releases](https://github.com/Geek-Domain/beta-e-reader/releases/tag/v0.12.33-beta-reader) (checksums and QA notes included):
+
+| Platform | Asset | Requirements | Size | SHA-256 |
+| --- | --- | --- | --- | --- |
+| **Android** (ARM64) | [Beta-E-Reader-0.12.33-arm64.apk](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.33-beta-reader/Beta-E-Reader-0.12.33-arm64.apk) | Android 8 or later | `123,193,899` bytes | `5f3899e843d1a713548b82da4c0a6b76c792a7514d7223cce6516c04ae4a790d` |
+| **iOS** (ARM64, unsigned sideload) | [Beta-E-Reader-0.12.33-ios-unsigned.ipa](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.33-beta-reader/Beta-E-Reader-0.12.33-ios-unsigned.ipa) | iOS 16.4 or later | `67,164,712` bytes | `fe3affd72a0421e969d4c302164b3387a81976b6ec1da5dca0fac57f3e282c69` |
+
+* **Android install / upgrade:** Install the APK over the existing playback preview in place to keep your library intact. Back up your books before testing.
+* **iOS sideload (Phase 1):** Download the unsigned `.ipa` and install it with **AltStore**, **SideStore**, or **Sideloadly** (uses 1 free Apple ID App ID slot; refresh every 7 days on a free account). Trust your developer profile under **Settings → General → VPN & Device Management** if prompted. Phase 1 includes PDF Reflow, built-in Apple Vision offline OCR (no language pack downloads required), Edge TTS, Gemini TTS (BYOK), OmniRoute, iOS System voices, Sync, and Commute Mode. On-device Sherpa-ONNX offline voices (Kokoro, Supertonic, Pocket) are currently Android-only.
 
 * **Reading & layout:** Swipe left to advance to the next page and right to go back in paginated mode, with configurable page-turn animations and a reverse-swipe toggle.
 * **PDF Reflow & offline OCR:** Reflow dense multi-column PDFs into clean single-column text with adjustable typography and themes. Run on-device Tesseract OCR across 21 downloadable language packs (with background book OCR) without uploading pages.
@@ -30,6 +38,7 @@ An Android reader for EPUB and PDF books with a personal library, reading themes
 | [Library](apps/readest-app/src/app/library) | Bookshelves, import and progress |
 | [Speech](apps/readest-app/src/services/tts) | Speech providers, spoken text, pauses and caching |
 | [Android](apps/readest-app/src-tauri/gen/android) | Android packaging and launcher resources |
+| [iOS sideload](.github/workflows/ios-beta-build.yml) | Unsigned ARM64 iOS cloud build and sideload packaging ([helper](tools/building-hub/prepare-ios-sideload.py)) |
 | [Tests](apps/readest-app/src/__tests__) | Reader and speech regression tests |
 | [Build tools](tools/building-hub) | Preview identity and packaging checks |
 
@@ -50,6 +59,10 @@ pnpm exec tauri android build --target aarch64 --config src-tauri/tauri.playback
 ```
 
 Use your own signing key for your own builds. The Android preview uses `com.geekdomain.buildinghub.reader.preview.playback`. Historical [development notes](docs/building-hub) refer to earlier identifiers and builds. They are retained for context.
+
+## Build the iOS sideload IPA
+
+The unsigned ARM64 `.ipa` (`com.geekdomain.betaereader`) builds on GitHub Actions via [`.github/workflows/ios-beta-build.yml`](.github/workflows/ios-beta-build.yml) (`workflow_dispatch`, defaults to `macos-15-intel`). It applies [`tools/building-hub/prepare-ios-sideload.py`](tools/building-hub/prepare-ios-sideload.py) to exclude paid entitlements, widgets, and CarPlay extensions, embeds Apple Vision offline OCR, strips unreferenced framework stubs, and verifies the resulting `.ipa`.
 
 ## Origin and licence
 
