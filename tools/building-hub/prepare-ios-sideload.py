@@ -154,12 +154,24 @@ def patch_project_yml(yml_text: str, version: str, build_num: str) -> str:
     return out
 
 
-def merge_info_plist(base_plist_path: Path, beta_plist_path: Path, version: str, build_num: str) -> None:
+def merge_info_plist(
+    base_plist_path: Path,
+    beta_plist_path: Path,
+    version: str,
+    build_num: str,
+    common_plist_path: Path | None = None,
+) -> None:
     if base_plist_path.is_file():
         with base_plist_path.open("rb") as f:
             info = plistlib.load(f)
     else:
         info = {}
+
+    if common_plist_path is not None and common_plist_path.is_file():
+        with common_plist_path.open("rb") as f:
+            common = plistlib.load(f)
+        for k, v in common.items():
+            info[k] = v
 
     with beta_plist_path.open("rb") as f:
         beta = plistlib.load(f)
@@ -169,6 +181,10 @@ def merge_info_plist(base_plist_path: Path, beta_plist_path: Path, version: str,
         info[k] = v
 
     info.pop("NSUbiquitousContainers", None)
+    info["NSFaceIDUsageDescription"] = f"{DISPLAY_NAME} uses Face ID to unlock the app."
+    info["CFBundleExecutable"] = "$(EXECUTABLE_NAME)"
+    info["CFBundlePackageType"] = "APPL"
+    info["CFBundleInfoDictionaryVersion"] = "6.0"
     info["CFBundleIdentifier"] = "$(PRODUCT_BUNDLE_IDENTIFIER)"
     info["CFBundleName"] = "$(PRODUCT_NAME)"
     info["CFBundleDisplayName"] = DISPLAY_NAME
@@ -177,6 +193,7 @@ def merge_info_plist(base_plist_path: Path, beta_plist_path: Path, version: str,
     info["MinimumOSVersion"] = MIN_IOS
     info.setdefault("LSRequiresIPhoneOS", True)
     info.setdefault("UILaunchStoryboardName", "LaunchScreen")
+    info.setdefault("UIRequiredDeviceCapabilities", ["arm64"])
     info.setdefault(
         "UISupportedInterfaceOrientations",
         ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
@@ -237,6 +254,7 @@ def prepare(root: Path, build_num: str) -> None:
         src_tauri / "Info-ios-beta.plist",
         version,
         build_num,
+        common_plist_path=src_tauri / "Info.plist",
     )
     print(f"PREPARED_IOS_SIDELOAD version={version} build={build_num} id={BUNDLE_ID}")
 
@@ -281,7 +299,13 @@ def verify_ipa(ipa_path: Path) -> None:
         has_index = any(n.endswith("/index.html") for n in names)
         exec_name = info.get("CFBundleExecutable", "")
         exec_entry = app_prefix + exec_name if exec_name else ""
-        exec_size = zf.getinfo(exec_entry).file_size if exec_entry in names else 0
+        if not exec_name or exec_entry not in names:
+            raise AssertionError(f"CFBundleExecutable missing or not present in IPA: {exec_name!r}")
+        if info.get("CFBundlePackageType") != "APPL":
+            raise AssertionError(f"CFBundlePackageType mismatch: {info.get('CFBundlePackageType')!r} != 'APPL'")
+        if not info.get("CFBundleDocumentTypes"):
+            raise AssertionError("CFBundleDocumentTypes missing from Info.plist")
+        exec_size = zf.getinfo(exec_entry).file_size
         # Tauri v2 with `tauri/custom-protocol` embeds frontendDist inside the compiled Mach-O
         # binary (compressed), so either loose web files or a substantial embedded binary is valid.
         if not (has_chunks or has_index or exec_size >= 5_000_000):
@@ -336,9 +360,16 @@ def self_test() -> None:
             root / "apps/readest-app/src-tauri/Info-ios-beta.plist",
             version,
             "12032",
+            common_plist_path=root / "apps/readest-app/src-tauri/Info.plist",
         )
         info = plistlib.loads(tmp_plist.read_bytes())
         assert info["CFBundleDisplayName"] == DISPLAY_NAME
+        assert info["CFBundleExecutable"] == "$(EXECUTABLE_NAME)"
+        assert info["CFBundlePackageType"] == "APPL"
+        assert info["CFBundleInfoDictionaryVersion"] == "6.0"
+        assert info["UIRequiredDeviceCapabilities"] == ["arm64"]
+        assert info["CFBundleDocumentTypes"]
+        assert info["NSFaceIDUsageDescription"] == f"{DISPLAY_NAME} uses Face ID to unlock the app."
         assert info["UIBackgroundModes"] == ["audio"]
         assert "NSUbiquitousContainers" not in info
         assert info["CFBundleShortVersionString"] == version
@@ -346,8 +377,10 @@ def self_test() -> None:
 
         fake_ipa = Path(td) / "fake.ipa"
         info["CFBundleIdentifier"] = BUNDLE_ID
+        info["CFBundleExecutable"] = "BetaEReader"
         with zipfile.ZipFile(fake_ipa, "w") as zf:
             zf.writestr("Payload/BetaEReader.app/Info.plist", plistlib.dumps(info))
+            zf.writestr("Payload/BetaEReader.app/BetaEReader", b"MACHO")
             zf.writestr("Payload/BetaEReader.app/assets/index.html", b"<html></html>")
             zf.writestr("Payload/BetaEReader.app/assets/_next/static/chunks/app.js", b"console.log(1)")
             zf.writestr("Payload/BetaEReader.app/Assets.car", b"CAR")
