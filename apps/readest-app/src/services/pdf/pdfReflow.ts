@@ -100,23 +100,56 @@ const groupIntoLines = (spans: PdfReflowSpan[], column: 0 | 1): ReflowLine[] => 
   const lineTol = Math.max(1.2, baseFont * 0.35);
 
   const lines: ReflowLine[] = [];
+  let sawSpaceBetween = false;
+  let prevTrailingSpace = false;
+  let prevSpanLeft: number | undefined;
+  let prevSpanRight: number | undefined;
+  let prevRawLen = 0;
+
   for (const span of sorted) {
-    const text = normalizeText(span.text);
-    if (!text) continue;
+    const raw = span.text ?? '';
+    if (!raw.length) continue;
+    const text = normalizeText(raw);
+    if (!text) {
+      sawSpaceBetween = true;
+      continue;
+    }
+    const currLeadingSpace = /^\s/.test(raw);
+    const currTrailingSpace = /\s$/.test(raw);
     const top = span.top ?? lines.length * (baseFont * 1.4);
     const left = span.left ?? 0;
-    const width = typeof span.width === 'number' ? span.width : 0;
+    const hasWidth = typeof span.width === 'number' && span.width > 0;
+    const width = hasWidth ? span.width! : 0;
     const fontSize = span.fontSize && span.fontSize > 0 ? span.fontSize : baseFont;
 
     const current = lines[lines.length - 1];
     if (current && Math.abs(current.top - top) <= lineTol) {
-      current.text = normalizeText(`${current.text} ${text}`);
+      let addSpace = sawSpaceBetween || prevTrailingSpace || currLeadingSpace;
+      if (!addSpace) {
+        if (prevSpanRight !== undefined && typeof span.left === 'number') {
+          addSpace = left - prevSpanRight > Math.max(1.0, fontSize * 0.14);
+        } else {
+          // Detached PDF.js DOM has no computed width: join kerning-split letters when tightly spaced.
+          const bothWordLetters = /[A-Za-z]$/.test(current.text) && /^[a-z]/.test(text);
+          const stepOk =
+            typeof span.left !== 'number' ||
+            prevSpanLeft === undefined ||
+            left - prevSpanLeft <= Math.max(2, prevRawLen * fontSize * 0.65);
+          addSpace = !(bothWordLetters && stepOk);
+        }
+      }
+      current.text = addSpace ? `${current.text} ${text}` : `${current.text}${text}`;
       current.left = Math.min(current.left, left);
       current.right = Math.max(current.right, left + width);
       current.fontSize = Math.max(current.fontSize, fontSize);
     } else {
       lines.push({ text, top, left, right: left + width, fontSize, column });
     }
+    sawSpaceBetween = false;
+    prevTrailingSpace = currTrailingSpace;
+    prevSpanLeft = typeof span.left === 'number' ? span.left : undefined;
+    prevSpanRight = hasWidth && typeof span.left === 'number' ? span.left + width : undefined;
+    prevRawLen = raw.trim().length;
   }
   return lines;
 };
@@ -124,6 +157,8 @@ const groupIntoLines = (spans: PdfReflowSpan[], column: 0 | 1): ReflowLine[] => 
 export function reconstructReflowBlocks(spans: PdfReflowSpan[]): PdfReflowBlock[] {
   const nonEmpty = spans.filter((s) => s.text && s.text.trim().length > 0);
   if (!nonEmpty.length) return [];
+
+  const withSpaces = spans.filter((s) => typeof s.text === 'string' && s.text.length > 0);
 
   const hasCoords = nonEmpty.some((s) => typeof s.top === 'number' && Number.isFinite(s.top));
   if (!hasCoords) {
@@ -136,15 +171,16 @@ export function reconstructReflowBlocks(spans: PdfReflowSpan[]): PdfReflowBlock[
   const maxTop = Math.max(...tops);
   const heightSpan = Math.max(1, maxTop - minTop);
 
-  // Drop isolated running page-number-only spans near the top or bottom edge.
-  const filtered = nonEmpty.filter((s) => {
+  // Drop isolated running page-number-only spans near the top or bottom edge while preserving whitespace spans for kerning joins.
+  const filtered = withSpaces.filter((s) => {
     const text = s.text.trim();
+    if (!text) return true;
     if (!PAGE_NUMBER_ONLY_RE.test(text)) return true;
     const topPct = (((s.top ?? 0) - minTop) / heightSpan) * 100;
     return topPct > 8 && topPct < 92;
   });
 
-  const colSplit = detectTwoColumnSplit(filtered);
+  const colSplit = detectTwoColumnSplit(filtered.filter((s) => s.text.trim().length > 0));
   let orderedLines: ReflowLine[];
   if (colSplit !== null) {
     const leftSpans = filtered.filter((s) => (s.left ?? 0) <= colSplit);

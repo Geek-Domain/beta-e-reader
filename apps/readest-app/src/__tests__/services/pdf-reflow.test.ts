@@ -91,4 +91,16 @@ describe('pdfReflow', () => {
     expect(page.blocks).toHaveLength(2);
     expect(page.blocks[0]?.text).toContain('Scanned OCR paragraph');
   });
+
+  it('joins kerning-split spans on the same line without inserting bogus spaces', () => {
+    const blocks = reconstructReflowBlocks([
+      { text: 'the', top: 100, left: 40, fontSize: 12 },
+      { text: ' ', top: 100, left: 60, fontSize: 12 },
+      { text: 'Commit', top: 100, left: 64, fontSize: 12 },
+      { text: 'tee', top: 100, left: 96, fontSize: 12 },
+      { text: ' was', top: 100, left: 112, fontSize: 12 },
+    ]);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.text).toBe('the Committee was');
+  });
 });

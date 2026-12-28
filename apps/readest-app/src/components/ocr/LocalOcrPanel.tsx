@@ -27,6 +27,12 @@ import { useTranslation } from '@/hooks/useTranslation';
 import Dialog from '@/components/Dialog';
 import { BoxedList } from '@/components/settings/primitives';
 
+const formatOcrError = (err: unknown, fallback: string): string => {
+  if (err instanceof Error && err.message.trim()) return err.message.trim();
+  if (typeof err === 'string' && err.trim()) return err.trim();
+  return fallback;
+};
+
 export const setLocalOcrDialogVisible = (visible: boolean) => {
   const dialog = document.getElementById('local_ocr_window');
   if (dialog) {
@@ -109,9 +115,7 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
       setInstalledPacks((prev) => [...prev.filter((p) => p.code !== pack.code), pack]);
       setStatusMessage(_('Installed {{lang}} offline OCR pack.', { lang: code }));
     } catch (err) {
-      setStatusMessage(
-        err instanceof Error ? err.message : _('Failed to download OCR language pack.'),
-      );
+      setStatusMessage(formatOcrError(err, _('Failed to download OCR language pack.')));
     } finally {
       setBusyPack(null);
     }
@@ -128,7 +132,7 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
       }
       setStatusMessage(_('Removed {{lang}} OCR pack.', { lang: code }));
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : _('Failed to remove OCR pack.'));
+      setStatusMessage(formatOcrError(err, _('Failed to remove OCR pack.')));
     } finally {
       setBusyPack(null);
     }
@@ -158,7 +162,9 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
       if (error instanceof Error && error.name === 'AbortError') {
         setStatusMessage(_('Local OCR cancelled.'));
       } else {
-        setStatusMessage(_('Local OCR failed. Original page remains unchanged.'));
+        setStatusMessage(
+          formatOcrError(error, _('Local OCR failed. Original page remains unchanged.')),
+        );
       }
     } finally {
       if (abortRef.current === controller) {

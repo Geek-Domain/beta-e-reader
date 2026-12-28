@@ -15,6 +15,7 @@ import {
 } from '@/services/pdf/pdfReflow';
 import { setLocalOcrDialogVisible } from '@/components/ocr/LocalOcrPanel';
 import type { FoliateView } from '@/types/view';
+import type { Insets } from '@/types/misc';
 
 const LINE_HEIGHT_PRESETS = [1.4, 1.6, 1.85];
 const MARGIN_PRESETS: Array<{ label: string; px: number }> = [
@@ -26,9 +27,10 @@ const MARGIN_PRESETS: Array<{ label: string; px: number }> = [
 interface PdfReflowOverlayProps {
   bookKey: string;
   viewRef: React.MutableRefObject<FoliateView | null>;
+  gridInsets?: Insets;
 }
 
-const PdfReflowOverlay: React.FC<PdfReflowOverlayProps> = ({ bookKey, viewRef }) => {
+const PdfReflowOverlay: React.FC<PdfReflowOverlayProps> = ({ bookKey, viewRef, gridInsets }) => {
   const _ = useTranslation();
   const { envConfig } = useEnv();
   const { getBookData } = useBookDataStore();
@@ -181,6 +183,10 @@ const PdfReflowOverlay: React.FC<PdfReflowOverlayProps> = ({ bookKey, viewRef })
       style={{
         backgroundColor: palette['base-100'] || (isDark ? '#141414' : '#fbfbf8'),
         color: palette['base-content'] || (isDark ? '#ecece6' : '#1f1f1b'),
+        paddingTop: gridInsets?.top ? `${gridInsets.top}px` : 'env(safe-area-inset-top, 0px)',
+        paddingBottom: gridInsets?.bottom
+          ? `${gridInsets.bottom}px`
+          : 'env(safe-area-inset-bottom, 0px)',
       }}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
