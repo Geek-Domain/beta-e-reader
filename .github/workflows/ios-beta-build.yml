@@ -155,7 +155,8 @@ jobs:
           fi
           test -f "$LIB_SRC"
           ls -lh "$LIB_SRC"
-          nm -gU "$LIB_SRC" | grep -q "start_app"
+          nm -gU "$LIB_SRC" > /tmp/libapp_nm.txt 2>/dev/null
+          grep -m 1 "start_app" /tmp/libapp_nm.txt
           DEST="apps/readest-app/src-tauri/gen/apple/Externals/arm64/release"
           mkdir -p "$DEST"
           cp -f "$LIB_SRC" "$DEST/libapp.a"
@@ -187,7 +188,7 @@ jobs:
         run: |
           set -euo pipefail
           APPLE_DIR="$GITHUB_WORKSPACE/apps/readest-app/src-tauri/gen/apple"
-          APP_PATH=$(find "$APPLE_DIR/build" -maxdepth 3 -name "*.app" -type d | head -n 1)
+          APP_PATH=$(find "$APPLE_DIR/build" -maxdepth 3 -name "*.app" -type d | head -n 1 || true)
           if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
             echo "::error::Built .app bundle not found under $APPLE_DIR/build"
             find "$APPLE_DIR/build" -maxdepth 4
