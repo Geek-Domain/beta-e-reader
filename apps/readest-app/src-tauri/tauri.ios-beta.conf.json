@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "βeta E-Reader",
+  "identifier": "com.geekdomain.betaereader",
+  "build": {
+    "beforeBuildCommand": ""
+  },
+  "bundle": {
+    "iOS": {
+      "developmentTeam": "",
+      "infoPlist": "./Info-ios-beta.plist",
+      "minimumSystemVersion": "16.4"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "mobile": [],
+      "desktop": {
+        "schemes": []
+      }
+    },
+    "updater": {
+      "endpoints": []
+    }
+  }
+}
