@@ -96,7 +96,7 @@ impl<R: Runtime> NativeBridge<R> {
         #[cfg(target_os = "ios")]
         {
             let _ = payload;
-            Err(crate::Error::PluginInvokeError(
+            Err(crate::Error::NativeBridgeError(
                 "iOS uses built-in Apple Vision offline OCR languages; no downloads needed."
                     .into(),
             ))
