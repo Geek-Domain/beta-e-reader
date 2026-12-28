@@ -135,15 +135,11 @@ def patch_project_yml(yml_text: str, version: str, build_num: str) -> str:
     if "CODE_SIGNING_ALLOWED" not in out:
         out = out.replace(marker, inject, 1)
 
-    # Ensure pre-build Rust script passes tauri.ios-beta.conf.json.
+    # Ensure any stale --config flag injected by older versions is removed;
+    # tauri ios xcode-script reads the merged src-tauri/tauri.conf.json directly.
     out = out.replace(
-        "pnpm tauri ios xcode-script -v ",
         "pnpm tauri ios xcode-script -v --config src-tauri/tauri.ios-beta.conf.json ",
-    )
-    # Remove duplicate --config if script is run twice.
-    out = out.replace(
-        "--config src-tauri/tauri.ios-beta.conf.json --config src-tauri/tauri.ios-beta.conf.json",
-        "--config src-tauri/tauri.ios-beta.conf.json",
+        "pnpm tauri ios xcode-script -v ",
     )
 
     # Remove ShareExtension and ReadestWidget top-level targets completely so Xcode doesn't build/sign them.
@@ -197,6 +193,27 @@ def merge_info_plist(base_plist_path: Path, beta_plist_path: Path, version: str,
     base_plist_path.parent.mkdir(parents=True, exist_ok=True)
     with base_plist_path.open("wb") as f:
         plistlib.dump(info, f)
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    merged = dict(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(merged.get(k), dict):
+            merged[k] = _deep_merge(merged[k], v)
+        else:
+            merged[k] = v
+    return merged
+
+
+def merge_tauri_conf(base_conf_path: Path, beta_conf_path: Path) -> None:
+    base = json.loads(base_conf_path.read_text(encoding="utf-8"))
+    beta = json.loads(beta_conf_path.read_text(encoding="utf-8"))
+    merged = _deep_merge(base, beta)
+    base_conf_path.write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(
+        f"MERGED_TAURI_CONF id={merged.get('identifier')} name={merged.get('productName')} "
+        f"path={base_conf_path}"
+    )
 
 
 def prepare(root: Path, build_num: str) -> None:
@@ -285,12 +302,22 @@ def self_test() -> None:
     assert "Vision.framework" in patched
     assert "PDFKit.framework" in patched
     assert "CODE_SIGNING_ALLOWED: \"NO\"" in patched
-    assert "tauri.ios-beta.conf.json" in patched
+    assert "--config src-tauri/tauri.ios-beta.conf.json" not in patched
     assert "com.bilingify.readest" not in "\n".join(
         line for line in patched.splitlines() if not line.lstrip().startswith("#")
     )
 
     with tempfile.TemporaryDirectory() as td:
+        tmp_conf = Path(td) / "tauri.conf.json"
+        shutil.copy2(root / "apps/readest-app/src-tauri/tauri.conf.json", tmp_conf)
+        merge_tauri_conf(tmp_conf, root / "apps/readest-app/src-tauri/tauri.ios-beta.conf.json")
+        merged_conf = json.loads(tmp_conf.read_text(encoding="utf-8"))
+        assert merged_conf["identifier"] == BUNDLE_ID
+        assert merged_conf["productName"] == DISPLAY_NAME
+        assert merged_conf["build"]["beforeBuildCommand"] == ""
+        assert merged_conf["bundle"]["iOS"]["developmentTeam"] == ""
+        assert merged_conf["bundle"]["iOS"]["infoPlist"] == "./Info-ios-beta.plist"
+
         tmp_plist = Path(td) / "Info.plist"
         merge_info_plist(
             tmp_plist,
@@ -319,6 +346,7 @@ def self_test() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--merge-tauri-conf", action="store_true")
     parser.add_argument("--prepare", action="store_true")
     parser.add_argument("--build-number", default="1")
     parser.add_argument("--verify-ipa", type=Path)
@@ -328,6 +356,9 @@ def main() -> int:
     if args.self_test:
         self_test()
         return 0
+    if args.merge_tauri_conf:
+        src_tauri = repo_root() / "apps/readest-app/src-tauri"
+        merge_tauri_conf(src_tauri / "tauri.conf.json", src_tauri / "tauri.ios-beta.conf.json")
     if args.prepare:
         prepare(repo_root(), args.build_number)
     if args.verify_ipa:

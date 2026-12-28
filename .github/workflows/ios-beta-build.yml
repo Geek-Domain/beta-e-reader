@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build-ios-unsigned:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 50
     env:
       NEXT_PUBLIC_BUILDING_HUB: 'true'
@@ -81,9 +81,12 @@ jobs:
           APPLE_DIR="apps/readest-app/src-tauri/gen/apple"
           cp "$APPLE_DIR/project.yml" /tmp/upstream-project.yml
           cp "$APPLE_DIR/Readest_iOS/Readest_iOS.entitlements" /tmp/upstream.entitlements
+          # Deep-merge beta iOS config into ephemeral tauri.conf.json so tauri ios init,
+          # tauri ios xcode-script, and Rust tauri-build all use com.geekdomain.betaereader.
+          python3 tools/building-hub/prepare-ios-sideload.py --merge-tauri-conf
           # Generate missing untracked Tauri iOS scaffolding (Sources/, LaunchScreen, Info.plist).
           cd apps/readest-app
-          pnpm exec tauri ios init --ci --config src-tauri/tauri.ios-beta.conf.json || true
+          pnpm exec tauri ios init --ci || true
           cd "$GITHUB_WORKSPACE"
           # Restore tracked project.yml baseline before patching deterministically for unsigned sideload.
           cp /tmp/upstream-project.yml "$APPLE_DIR/project.yml"
