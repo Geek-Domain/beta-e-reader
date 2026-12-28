@@ -137,7 +137,7 @@ export interface NativeOcrLanguagePack {
 export const listNativeOcrLanguages = async (
   osPlatform?: OsPlatform,
 ): Promise<NativeOcrLanguagePack[]> => {
-  if (!isTauriAppPlatform() || osPlatform !== 'android') {
+  if (!isTauriAppPlatform() || (osPlatform !== 'android' && osPlatform !== 'ios')) {
     return [{ code: 'eng', sizeBytes: 0, bundled: true }];
   }
   try {
@@ -153,7 +153,11 @@ export const downloadNativeOcrLanguage = async (
   osPlatform?: OsPlatform,
 ): Promise<NativeOcrLanguagePack> => {
   if (!isTauriAppPlatform() || osPlatform !== 'android') {
-    throw new Error('Downloading OCR language packs is supported on Android builds.');
+    throw new Error(
+      osPlatform === 'ios'
+        ? 'iOS uses built-in Apple Vision offline OCR languages; no downloads needed.'
+        : 'Downloading OCR language packs is supported on Android builds.',
+    );
   }
   return invoke<NativeOcrLanguagePack>('download_ocr_language', { payload: { code } });
 };
@@ -177,10 +181,14 @@ export const tryNativeOcrPdfPage = async (opts: {
   osPlatform?: OsPlatform;
 }): Promise<NativeOcrPdfPageResponse | null> => {
   const { filePath, pageIndex, maxLongEdge = 2200, lang, osPlatform } = opts;
-  if (!filePath || !isTauriAppPlatform() || osPlatform !== 'android') {
+  if (!filePath || !isTauriAppPlatform() || (osPlatform !== 'android' && osPlatform !== 'ios')) {
     return null;
   }
-  if (!filePath.startsWith('/') && !filePath.startsWith('content://')) {
+  if (
+    !filePath.startsWith('/') &&
+    !filePath.startsWith('content://') &&
+    !filePath.startsWith('file://')
+  ) {
     return null;
   }
   return invoke<NativeOcrPdfPageResponse>('ocr_pdf_page', {

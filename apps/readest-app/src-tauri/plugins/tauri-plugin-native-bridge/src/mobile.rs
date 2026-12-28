@@ -57,13 +57,13 @@ impl<R: Runtime> NativeBridge<R> {
     }
 
     pub fn ocr_pdf_page(&self, payload: OcrPdfPageRequest) -> crate::Result<OcrPdfPageResponse> {
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             self.0
                 .run_mobile_plugin("ocr_pdf_page", payload)
                 .map_err(Into::into)
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let _ = payload;
             Err(crate::Error::UnsupportedPlatformError)
@@ -71,13 +71,13 @@ impl<R: Runtime> NativeBridge<R> {
     }
 
     pub fn list_ocr_languages(&self) -> crate::Result<ListOcrLanguagesResponse> {
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             self.0
                 .run_mobile_plugin("list_ocr_languages", ())
                 .map_err(Into::into)
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             Ok(ListOcrLanguagesResponse { languages: vec![] })
         }
@@ -93,7 +93,15 @@ impl<R: Runtime> NativeBridge<R> {
                 .run_mobile_plugin("download_ocr_language", payload)
                 .map_err(Into::into)
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(target_os = "ios")]
+        {
+            let _ = payload;
+            Err(crate::Error::PluginInvokeError(
+                "iOS uses built-in Apple Vision offline OCR languages; no downloads needed."
+                    .into(),
+            ))
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let _ = payload;
             Err(crate::Error::UnsupportedPlatformError)

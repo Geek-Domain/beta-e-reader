@@ -2338,6 +2338,28 @@ class NativeBridgePlugin: Plugin {
       invoke.resolve()
     }
   }
+
+  /// Offline hardware-accelerated PDF OCR via Apple Vision + PDFKit.
+  @objc public func ocr_pdf_page(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(OcrPdfPageArgs.self) else {
+      return invoke.reject("Failed to parse OCR arguments")
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      do {
+        let result = try VisionOcrEngine.ocrPdfPage(args: args)
+        invoke.resolve(result)
+      } catch {
+        invoke.reject(error.localizedDescription)
+      }
+    }
+  }
+
+  /// List Apple Vision recognition languages available offline on this device.
+  @objc public func list_ocr_languages(_ invoke: Invoke) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      invoke.resolve(["languages": VisionOcrEngine.listSupportedLanguages()])
+    }
+  }
 }
 
 /// Persistent store for security-scoped folder bookmarks.

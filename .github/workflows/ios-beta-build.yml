@@ -1,0 +1,170 @@
+name: iOS Beta Sideload Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release_tag:
+        description: Optional GitHub Release tag to attach the verified unsigned IPA (e.g. v0.12.32-beta-reader)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-unsigned:
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      NEXT_PUBLIC_BUILDING_HUB: 'true'
+      BUILDING_HUB_PREVIEW: '1'
+      BUILDING_HUB_PLAYBACK_REPAIR: '1'
+      NEXT_PUBLIC_APP_PLATFORM: 'tauri'
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Apply Foliate TTS header/footer filter patch
+        run: |
+          git -C packages/foliate-js apply ../../patches/foliate-js-tts-header-footer-filter.patch
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Setup Rust toolchain (aarch64-apple-ios)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.90.0'
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/readest-app/src-tauri -> target
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prepare PDF.js vendor assets
+        run: pnpm --filter @readest/readest-app run setup-vendors
+
+      - name: Build Next.js static export
+        run: pnpm --filter @readest/readest-app run build-tauri
+
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./apps/readest-app/package.json').version")
+          BUILD_NUM=$((12000 + ${GITHUB_RUN_NUMBER:-1}))
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_num=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=Beta-E-Reader-${VERSION}-ios-unsigned.ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Hydrate Tauri iOS project & apply sideload config
+        run: |
+          APPLE_DIR="apps/readest-app/src-tauri/gen/apple"
+          cp "$APPLE_DIR/project.yml" /tmp/upstream-project.yml
+          cp "$APPLE_DIR/Readest_iOS/Readest_iOS.entitlements" /tmp/upstream.entitlements
+          # Generate missing untracked Tauri iOS scaffolding (Sources/, LaunchScreen, Info.plist).
+          cd apps/readest-app
+          pnpm exec tauri ios init --ci --config src-tauri/tauri.ios-beta.conf.json || true
+          cd "$GITHUB_WORKSPACE"
+          # Restore tracked project.yml baseline before patching deterministically for unsigned sideload.
+          cp /tmp/upstream-project.yml "$APPLE_DIR/project.yml"
+          python3 tools/building-hub/prepare-ios-sideload.py --prepare --build-number "${{ steps.meta.outputs.build_num }}"
+          cd "$APPLE_DIR"
+          xcodegen generate --spec project.yml
+
+      - name: Verify Tauri iOS build assets directory
+        run: |
+          ls -la apps/readest-app/src-tauri/gen/apple
+          ls -la apps/readest-app/src-tauri/gen/apple/Readest_iOS
+          ls -la apps/readest-app/src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset
+          if [ ! -d apps/readest-app/src-tauri/gen/apple/Sources ]; then
+            echo "::error::Missing gen/apple/Sources after tauri ios init"
+            exit 1
+          fi
+
+      - name: Build unsigned ARM64 iOS app via xcodebuild
+        env:
+          TAURI_CLI_NO_TELEMETRY: '1'
+        run: |
+          set -euo pipefail
+          APPLE_DIR="$GITHUB_WORKSPACE/apps/readest-app/src-tauri/gen/apple"
+          cd "$APPLE_DIR"
+          xcodebuild \
+            -project Readest.xcodeproj \
+            -scheme Readest_iOS \
+            -configuration release \
+            -sdk iphoneos \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            SYMROOT="$APPLE_DIR/build" \
+            build
+
+      - name: Package & verify unsigned IPA
+        id: ipa
+        run: |
+          set -euo pipefail
+          APPLE_DIR="$GITHUB_WORKSPACE/apps/readest-app/src-tauri/gen/apple"
+          APP_PATH=$(find "$APPLE_DIR/build" -maxdepth 3 -name "*.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "::error::Built .app bundle not found under $APPLE_DIR/build"
+            find "$APPLE_DIR/build" -maxdepth 4
+            exit 1
+          fi
+          echo "Found app bundle: $APP_PATH"
+          BIN_NAME=$(defaults read "$APP_PATH/Info.plist" CFBundleExecutable)
+          lipo -info "$APP_PATH/$BIN_NAME"
+          STAGE_DIR=$(mktemp -d)
+          mkdir -p "$STAGE_DIR/Payload"
+          cp -R "$APP_PATH" "$STAGE_DIR/Payload/"
+          OUT_DIR="$GITHUB_WORKSPACE/dist-ios"
+          mkdir -p "$OUT_DIR"
+          IPA_PATH="$OUT_DIR/${{ steps.meta.outputs.ipa_name }}"
+          (cd "$STAGE_DIR" && zip -qry "$IPA_PATH" Payload)
+          shasum -a 256 "$IPA_PATH" > "${IPA_PATH}.sha256"
+          cat "${IPA_PATH}.sha256"
+          ls -lh "$IPA_PATH"
+          python3 "$GITHUB_WORKSPACE/tools/building-hub/prepare-ios-sideload.py" --verify-ipa "$IPA_PATH"
+          echo "ipa_path=$IPA_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Beta-E-Reader-iOS-Unsigned-${{ steps.meta.outputs.version }}
+          path: |
+            dist-ios/${{ steps.meta.outputs.ipa_name }}
+            dist-ios/${{ steps.meta.outputs.ipa_name }}.sha256
+          retention-days: 30
+
+      - name: Attach IPA to GitHub Release (optional)
+        if: inputs.publish_release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ inputs.publish_release_tag }}" \
+            "dist-ios/${{ steps.meta.outputs.ipa_name }}" \
+            --clobber

@@ -367,70 +367,81 @@ export const LocalOcrContent: React.FC<LocalOcrPanelProps> = ({
       )}
 
       <BoxedList title={_('Offline Language Packs')} innerClassName='p-3 space-y-2 text-xs'>
-        <button
-          type='button'
-          className='btn btn-xs btn-ghost w-full justify-between'
-          onClick={() => setPacksOpen((v) => !v)}
-        >
-          <span>
-            {_('{{count}} installed (supports combos like eng+fra)', {
-              count: installedPacks.length,
-            })}
-          </span>
-          <span>{packsOpen ? _('Hide') : _('Manage')}</span>
-        </button>
-        {packsOpen && (
-          <div className='max-h-52 space-y-1.5 overflow-y-auto pt-1'>
-            {OCR_LANGUAGE_CATALOG.map((item) => {
-              const isInstalled = installedCodes.has(item.code);
-              const isBusy = busyPack === item.code;
-              return (
-                <div
-                  key={item.code}
-                  className='border-base-content/10 flex items-center justify-between gap-2 rounded border px-2 py-1.5'
-                >
-                  <div>
-                    <span className='font-medium'>{item.label}</span>{' '}
-                    <span className='opacity-60'>
-                      ({item.code} · {item.approxMb})
-                    </span>
-                  </div>
-                  <div className='flex items-center gap-1'>
-                    {isInstalled ? (
-                      <>
-                        <button
-                          type='button'
-                          className='btn btn-xs btn-ghost'
-                          onClick={() => handleLangChange(item.code)}
-                        >
-                          {_('Use')}
-                        </button>
-                        {item.code !== 'eng' && (
+        {osPlatform === 'ios' ? (
+          <p className='text-base-content/75 leading-relaxed'>
+            {_(
+              'Apple Vision offline OCR is built into iOS — supported languages ({{count}}) run locally on the Neural Engine with no downloads needed.',
+              { count: installedPacks.length },
+            )}
+          </p>
+        ) : (
+          <>
+            <button
+              type='button'
+              className='btn btn-xs btn-ghost w-full justify-between'
+              onClick={() => setPacksOpen((v) => !v)}
+            >
+              <span>
+                {_('{{count}} installed (supports combos like eng+fra)', {
+                  count: installedPacks.length,
+                })}
+              </span>
+              <span>{packsOpen ? _('Hide') : _('Manage')}</span>
+            </button>
+            {packsOpen && (
+              <div className='max-h-52 space-y-1.5 overflow-y-auto pt-1'>
+                {OCR_LANGUAGE_CATALOG.map((item) => {
+                  const isInstalled = installedCodes.has(item.code);
+                  const isBusy = busyPack === item.code;
+                  return (
+                    <div
+                      key={item.code}
+                      className='border-base-content/10 flex items-center justify-between gap-2 rounded border px-2 py-1.5'
+                    >
+                      <div>
+                        <span className='font-medium'>{item.label}</span>{' '}
+                        <span className='opacity-60'>
+                          ({item.code} · {item.approxMb})
+                        </span>
+                      </div>
+                      <div className='flex items-center gap-1'>
+                        {isInstalled ? (
+                          <>
+                            <button
+                              type='button'
+                              className='btn btn-xs btn-ghost'
+                              onClick={() => handleLangChange(item.code)}
+                            >
+                              {_('Use')}
+                            </button>
+                            {item.code !== 'eng' && (
+                              <button
+                                type='button'
+                                className='btn btn-xs btn-ghost text-error'
+                                disabled={isBusy}
+                                onClick={() => void handleDeletePack(item.code)}
+                              >
+                                {_('Remove')}
+                              </button>
+                            )}
+                          </>
+                        ) : (
                           <button
                             type='button'
-                            className='btn btn-xs btn-ghost text-error'
-                            disabled={isBusy}
-                            onClick={() => void handleDeletePack(item.code)}
+                            className='btn btn-xs btn-outline'
+                            disabled={isBusy || osPlatform !== 'android'}
+                            onClick={() => void handleDownloadPack(item.code)}
                           >
-                            {_('Remove')}
+                            {isBusy ? _('Downloading...') : _('Download')}
                           </button>
                         )}
-                      </>
-                    ) : (
-                      <button
-                        type='button'
-                        className='btn btn-xs btn-outline'
-                        disabled={isBusy || osPlatform !== 'android'}
-                        onClick={() => void handleDownloadPack(item.code)}
-                      >
-                        {isBusy ? _('Downloading...') : _('Download')}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </BoxedList>
 
