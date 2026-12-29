@@ -658,6 +658,25 @@ describe('TTS', () => {
       expect(spoken).not.toContain('14');
       expect(spoken).not.toContain('42');
     });
+
+    it('preserves semantic EPUB header elements containing chapter headings or subtitles', () => {
+      const doc = createXHTMLDoc(
+        '<header><h1>Chapter One</h1><p>The Beginning</p></header>' +
+          '<div role="doc-pageheader">xiv Running Header</div>' +
+          '<p>Opening narrative sentence.</p>',
+        { 'xmlns:epub': 'http://www.idpf.org/2007/ops' },
+      );
+      const tts = new TTS(doc, textWalker, ttsNodeFilter, highlight, 'sentence');
+      const all: string[] = [];
+      for (let s = tts.start(); s; s = tts.next()) {
+        all.push(stripTags(s).replace(/\s+/g, ' ').trim());
+      }
+      const spoken = all.join(' ');
+      expect(spoken).toContain('Chapter One');
+      expect(spoken).toContain('The Beginning');
+      expect(spoken).toContain('Opening narrative sentence.');
+      expect(spoken).not.toContain('Running Header');
+    });
   });
 });
 

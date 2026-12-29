@@ -697,7 +697,7 @@ class NativeTTSPlugin: Plugin, AVSpeechSynthesizerDelegate {
         recorder.prepareToRecord()
         guard recorder.record(forDuration: 299.0) else {
           try? FileManager.default.removeItem(at: outUrl)
-          self.claimAudioSession()
+          self.restoreAudioSessionAfterRecording()
           invoke.reject("MICROPHONE_RECORDING_FAILED")
           return
         }
@@ -706,7 +706,7 @@ class NativeTTSPlugin: Plugin, AVSpeechSynthesizerDelegate {
         invoke.resolve()
       } catch {
         try? FileManager.default.removeItem(at: outUrl)
-        self.claimAudioSession()
+        self.restoreAudioSessionAfterRecording()
         invoke.reject("MICROPHONE_RECORDING_FAILED")
       }
     }
@@ -742,7 +742,7 @@ class NativeTTSPlugin: Plugin, AVSpeechSynthesizerDelegate {
       self.voiceRecordingUrl = nil
       defer {
         try? FileManager.default.removeItem(at: outUrl)
-        self.claimAudioSession()
+        self.restoreAudioSessionAfterRecording()
       }
       do {
         let data = try Data(contentsOf: outUrl)
@@ -770,8 +770,16 @@ class NativeTTSPlugin: Plugin, AVSpeechSynthesizerDelegate {
         try? FileManager.default.removeItem(at: outUrl)
         self.voiceRecordingUrl = nil
       }
-      self.claimAudioSession()
+      self.restoreAudioSessionAfterRecording()
       invoke.resolve()
+    }
+  }
+
+  private func restoreAudioSessionAfterRecording() {
+    if mediaSessionActive {
+      claimAudioSession()
+    } else {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
   }
 

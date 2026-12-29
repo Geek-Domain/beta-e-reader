@@ -18,10 +18,7 @@ import {
   TTSVoice,
 } from './types';
 import { createTTSNodeFilter } from './nodeFilter';
-import {
-  findNextNonSkippedSection,
-  type AutoSkipRules,
-} from './sectionSkipProfile';
+import { findNextNonSkippedSection, type AutoSkipRules } from './sectionSkipProfile';
 import type { SilenceTrimMode } from './pcm';
 import { expandRangeOverRuby } from '@/utils/ruby';
 import { WebSpeechClient } from './WebSpeechClient';
@@ -487,7 +484,7 @@ export class TTSController extends EventTarget {
       newTts = new TTS(
         doc,
         textWalker,
-        createTTSNodeFilter(),
+        this.#getNodeFilter(),
         this.#getHighlighter(),
         this.#ttsGranularity,
       );
@@ -826,9 +823,20 @@ export class TTSController extends EventTarget {
   }
 
   setAutoSkipRules(rules: AutoSkipRules | undefined) {
+    const prevRunningHeaders = this.#autoSkipRules?.runningHeaders ?? true;
+    const prevUrlFootnotes = this.#autoSkipRules?.urlFootnotes ?? true;
     this.#autoSkipRules = rules;
     this.#sectionTimeline = null;
     this.#timelineSectionIndex = -1;
+    const nextRunningHeaders = rules?.runningHeaders ?? true;
+    const nextUrlFootnotes = rules?.urlFootnotes ?? true;
+    if (
+      (prevRunningHeaders !== nextRunningHeaders || prevUrlFootnotes !== nextUrlFootnotes) &&
+      this.#tts &&
+      !this.narrationActive
+    ) {
+      void this.#rebuildTextSource();
+    }
   }
 
   setSilenceTrimMode(mode: SilenceTrimMode) {
@@ -975,7 +983,11 @@ export class TTSController extends EventTarget {
     // it carries the display transforms and highlights anchor into it by
     // identity. Otherwise replay a fresh document through the same transform
     // pipeline so speech and highlight offsets match the displayed text.
-    const doc = this.#getLiveSectionDoc(sectionIndex) ?? (await this.#createSectionDoc(section));
+    const liveDoc = this.#getLiveSectionDoc(sectionIndex);
+    const liveTextLayer = liveDoc?.querySelector?.('.textLayer');
+    const livePdfReady = !liveTextLayer || Boolean(liveTextLayer.textContent?.trim());
+    const doc =
+      (liveDoc && livePdfReady ? liveDoc : null) ?? (await this.#createSectionDoc(section));
 
     // The section changed (or is initializing): any previous timeline maps a
     // dead document.

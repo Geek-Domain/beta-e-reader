@@ -570,5 +570,151 @@ describe('PDF TTS', () => {
       expect(spoken).not.toContain('See Ministry of Finance Annual Report');
       expect(spoken).not.toContain('14');
     });
+
+    it('supports pdfjs v6 --font-height and preserves real body lines on 6x9/1.5x-spaced pages', () => {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(
+        `<!DOCTYPE html><html lang="en"><body>
+          <div class="textLayer">
+            <span style="top: 8.5%; left: 12%; --font-height: 12px;">I walked into the room and saw him</span><br>
+            <span style="top: 11.2%; left: 12%; --font-height: 12px;">Did he know the report from 2024</span><br>
+            <span style="top: 13.9%; left: 12%; --font-height: 12px;">was already signed by the committee</span><br>
+            <span style="top: 16.6%; left: 12%; --font-height: 12px;">and ready for immediate publication?</span><br>
+            <span style="top: 85.8%; left: 12%; --font-height: 12px;">Civil rights leaders gathered in</span><br>
+            <span style="top: 88.9%; left: 12%; --font-height: 12px;">the square to read the ruling aloud</span><br>
+            <span style="top: 91.6%; left: 12%; --font-height: 12px;">before the evening session began.</span>
+          </div>
+        </body></html>`,
+        'text/html',
+      );
+      const tts = new TTS(doc, textWalker, createTTSNodeFilter(), highlight, 'sentence');
+      const all: string[] = [];
+      for (let s = tts.start(); s; s = tts.next()) {
+        all.push(stripTags(s).replace(/\s+/g, ' ').trim());
+      }
+      const spoken = all.join(' ');
+      expect(spoken).toContain('I walked into the room and saw him');
+      expect(spoken).toContain('Did he know the report from 2024');
+      expect(spoken).toContain('Civil rights leaders gathered in');
+      expect(spoken).toContain('the square to read the ruling aloud');
+      expect(spoken).toContain('before the evening session began.');
+    });
+
+    it('never skips penultimate body line when last line is kept and supports disabling header skip', () => {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(
+        `<!DOCTYPE html><html lang="en"><body>
+          <div class="textLayer">
+            <span style="top: 6.5%; left: 10%; --font-height: 9px;">14</span>
+            <span style="top: 6.5%; left: 68%; --font-height: 9px;">Fiscal Policy</span><br>
+            <span style="top: 12.0%; left: 10%; --font-height: 12px;">Opening body line on this page</span><br>
+            <span style="top: 14.2%; left: 10%; --font-height: 12px;">continues smoothly into paragraph.</span><br>
+            <span style="top: 86.2%; left: 10%; --font-height: 12px;">So she was considering her next step</span><br>
+            <span style="top: 89.2%; left: 10%; --font-height: 12px;">carefully before leaving the hall.</span>
+          </div>
+        </body></html>`,
+        'text/html',
+      );
+      const filteredTts = new TTS(doc, textWalker, createTTSNodeFilter(), highlight, 'sentence');
+      const filtered: string[] = [];
+      for (let s = filteredTts.start(); s; s = filteredTts.next()) {
+        filtered.push(stripTags(s).replace(/\s+/g, ' ').trim());
+      }
+      const filteredSpoken = filtered.join(' ');
+      expect(filteredSpoken).not.toContain('Fiscal Policy');
+      expect(filteredSpoken).toContain('Opening body line on this page');
+      expect(filteredSpoken).toContain('So she was considering her next step');
+      expect(filteredSpoken).toContain('carefully before leaving the hall.');
+
+      const unfilteredTts = new TTS(
+        doc,
+        textWalker,
+        createTTSNodeFilter({ skipRunningHeaders: false }),
+        highlight,
+        'sentence',
+      );
+      const unfiltered: string[] = [];
+      for (let s = unfilteredTts.start(); s; s = unfilteredTts.next()) {
+        unfiltered.push(stripTags(s).replace(/\s+/g, ' ').trim());
+      }
+      expect(unfiltered.join(' ')).toContain('Fiscal Policy');
+    });
+
+    it('preserves two-column body rows near the top and bottom margins', () => {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(
+        `<!DOCTYPE html><html lang="en"><body>
+          <div class="textLayer">
+            <span style="top: 8.8%; left: 8%; --font-height: 10px;">This column opens the methodology</span>
+            <span style="top: 8.8%; left: 52%; --font-height: 10px;">and compares the baseline cohorts</span><br>
+            <span style="top: 15.0%; left: 8%; --font-height: 11px;">Body paragraph text continues here.</span><br>
+            <span style="top: 20.0%; left: 8%; --font-height: 11px;">More body text fills the middle.</span><br>
+            <span style="top: 90.2%; left: 8%; --font-height: 11px;">Final left column remark continues</span>
+            <span style="top: 90.2%; left: 52%; --font-height: 11px;">across the right column boundary</span>
+          </div>
+        </body></html>`,
+        'text/html',
+      );
+      const tts = new TTS(doc, textWalker, createTTSNodeFilter(), highlight, 'sentence');
+      const all: string[] = [];
+      for (let s = tts.start(); s; s = tts.next()) {
+        all.push(stripTags(s).replace(/\s+/g, ' ').trim());
+      }
+      const spoken = all.join(' ');
+      expect(spoken).toContain('This column opens the methodology');
+      expect(spoken).toContain('and compares the baseline cohorts');
+      expect(spoken).toContain('Final left column remark continues');
+      expect(spoken).toContain('across the right column boundary');
+    });
+
+    it('preserves real body lines across sample-alice.pdf pages 2, 5, 13, 19, and 33', async () => {
+      const checks: Array<{ pageIndex: number; expected: string[] }> = [
+        {
+          pageIndex: 1,
+          expected: ['By Lewis Carroll', 'So she was considering in her own mind'],
+        },
+        { pageIndex: 18, expected: ['What do you mean by that?', "can't explain MYSELF"] },
+      ];
+      for (const { pageIndex, expected } of checks) {
+        const doc = await book.sections[pageIndex]!.createDocument();
+        const unfiltered = new TTS(
+          doc,
+          textWalker,
+          createTTSNodeFilter({ skipRunningHeaders: false }),
+          highlight,
+          'sentence',
+        );
+        const filtered = new TTS(doc, textWalker, createTTSNodeFilter(), highlight, 'sentence');
+        const readAll = (instance: TTS) => {
+          const out: string[] = [];
+          for (let s = instance.start(); s; s = instance.next()) {
+            out.push(stripTags(s).replace(/\s+/g, ' ').trim());
+          }
+          return out.join(' ');
+        };
+        const rawText = readAll(unfiltered);
+        const cleanText = readAll(filtered);
+        for (const snippet of expected) {
+          if (rawText.includes(snippet)) {
+            expect(cleanText).toContain(snippet);
+          }
+        }
+      }
+      // Verify pages 2, 5, 13, 19, and 33 lose zero characters on header-free sample-alice.pdf.
+      for (const idx of [1, 4, 12, 18, 32]) {
+        if (!book.sections[idx]) continue;
+        const doc = await book.sections[idx]!.createDocument();
+        const rawLen = (doc.querySelector('.textLayer')?.textContent ?? '').replace(
+          /\s+/g,
+          '',
+        ).length;
+        const tts = new TTS(doc, textWalker, createTTSNodeFilter(), highlight, 'sentence');
+        let spoken = '';
+        for (let s = tts.start(); s; s = tts.next()) {
+          spoken += stripTags(s);
+        }
+        expect(spoken.replace(/\s+/g, '').length).toBe(rawLen);
+      }
+    });
   });
 });

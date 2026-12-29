@@ -6,13 +6,27 @@ export interface TTSNodeFilterOptions {
   skipRunningHeaders?: boolean;
 }
 
+export type TTSNodeFilter = ((node: Node) => number) & {
+  skipRunningHeaders?: boolean;
+};
+
+const isSemanticHeaderOrFooter = (el: HTMLElement): boolean => {
+  if (el.querySelector('h1, h2, h3, h4, h5, h6, [role="heading"], blockquote')) return true;
+  const paragraphs = el.querySelectorAll('p');
+  if (paragraphs.length >= 2) return true;
+  for (const p of paragraphs) {
+    if ((p.textContent ?? '').trim().length > 120) return true;
+  }
+  return false;
+};
+
 // Node filter shared by the live TTS instance and the timeline enumeration —
 // the two MUST segment identically or timeline sentences drift from marks.
-export const createTTSNodeFilter = (options: TTSNodeFilterOptions = {}) => {
+export const createTTSNodeFilter = (options: TTSNodeFilterOptions = {}): TTSNodeFilter => {
   const skipUrlFootnotes = options.skipUrlFootnotes !== false;
   const skipRunningHeaders = options.skipRunningHeaders !== false;
   const reject = createRejectFilter({
-    tags: skipRunningHeaders ? ['canvas', 'br', 'header', 'footer'] : ['canvas', 'br'],
+    tags: ['canvas', 'br'],
     // Footnotes/endnotes, page numbers, and running headers/footers should be
     // skipped in TTS even when loaded off-screen without layout styles.
     classes: [
@@ -87,10 +101,18 @@ export const createTTSNodeFilter = (options: TTSNodeFilterOptions = {}) => {
   // Ruby is decided per base-run/reading pair rather than by tag name: a kana
   // <rt> is spoken in place of the kanji it annotates, anything else keeps the
   // pre-#5539 behaviour of speaking the base and dropping the annotation.
-  return (node: Node): number => {
+  const filter: TTSNodeFilter = (node: Node): number => {
     if (isMutedRubyNode(node)) return NodeFilter.FILTER_REJECT;
     if (node.nodeType === Node.ELEMENT_NODE) {
       const el = node as HTMLElement;
+      if (
+        skipRunningHeaders &&
+        (el.localName === 'header' || el.localName === 'footer') &&
+        el.getRootNode?.()?.nodeType !== Node.DOCUMENT_FRAGMENT_NODE &&
+        !isSemanticHeaderOrFooter(el)
+      ) {
+        return NodeFilter.FILTER_REJECT;
+      }
       if (
         (el.localName === 'sup' ||
           (el.localName === 'span' &&
@@ -108,4 +130,6 @@ export const createTTSNodeFilter = (options: TTSNodeFilterOptions = {}) => {
     }
     return reject(node);
   };
+  filter.skipRunningHeaders = skipRunningHeaders;
+  return filter;
 };

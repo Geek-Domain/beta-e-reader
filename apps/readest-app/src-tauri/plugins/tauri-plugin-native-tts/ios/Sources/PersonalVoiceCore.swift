@@ -11,11 +11,24 @@ struct PersonalVoiceError: Error, LocalizedError {
 final class CancelFlag {
   private let lock = NSLock()
   private var flag = false
+  private var activeTask: URLSessionTask?
+
+  func setActiveTask(_ task: URLSessionTask?) {
+    lock.lock()
+    activeTask = task
+    let alreadyCancelled = flag
+    lock.unlock()
+    if alreadyCancelled {
+      task?.cancel()
+    }
+  }
 
   func cancel() {
     lock.lock()
     flag = true
+    let task = activeTask
     lock.unlock()
+    task?.cancel()
   }
 
   var isCancelled: Bool {
@@ -464,11 +477,13 @@ final class PersonalVoiceFiles {
       onProgress("extracting", min(written, maxExtractedBytes), maxExtractedBytes)
     }
     let boxPtr = Unmanaged.passUnretained(box).toOpaque()
-    let extractRc = archiveUrl.path.withCString { archC in
-      tarPrefix.withCString { prefixC in
-        extractUrl.path.withCString { destC in
-          bh_extract_tar_bz2_prefix(
-            archC, prefixC, destC, maxExtractedBytes, extractProgressBridge, boxPtr)
+    let extractRc = withExtendedLifetime(box) {
+      archiveUrl.path.withCString { archC in
+        tarPrefix.withCString { prefixC in
+          extractUrl.path.withCString { destC in
+            bh_extract_tar_bz2_prefix(
+              archC, prefixC, destC, maxExtractedBytes, extractProgressBridge, boxPtr)
+          }
         }
       }
     }
@@ -664,6 +679,8 @@ final class PersonalVoiceFiles {
     let dlSession = URLSession(configuration: config, delegate: dlDelegate, delegateQueue: nil)
     defer { dlSession.invalidateAndCancel() }
     let task = dlSession.dataTask(with: request)
+    cancelFlag.setActiveTask(task)
+    defer { cancelFlag.setActiveTask(nil) }
     task.resume()
     sem.wait()
 

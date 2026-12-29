@@ -1046,6 +1046,17 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
           handleSectionChange,
         );
         ttsController.setSkipInlineAnnotations(viewSettings.ttsSkipInlineAnnotations ?? false);
+        const detectedProfile = classifyDocumentProfile({
+          title: bookData.book.title ?? '',
+          tocTitles: bookData.bookDoc?.toc?.map((t) => t.label ?? '') ?? [],
+        });
+        ttsController.setAutoSkipRules(
+          resolveAutoSkipRules(
+            viewSettings.ttsAutoSkipProfile,
+            detectedProfile.type,
+            viewSettings.ttsAutoSkipCustomRules,
+          ),
+        );
         ttsController.setCustomTTSServices(getEnabledCustomTTSServices);
         // The constructor takes the view directly (attachView, which also binds
         // this, only runs on the background-session reattach path), so set the

@@ -1,8 +1,8 @@
 diff --git a/tts.js b/tts.js
-index c656abb..1ad14f9 100644
+index c656abb..552e78f 100644
 --- a/tts.js
 +++ b/tts.js
-@@ -154,5 +154,9 @@ const getFragmentWithMarks = (range, textWalker, nodeFilter, granularity) => {
+@@ -154,6 +154,10 @@ const getFragmentWithMarks = (range, textWalker, nodeFilter, granularity) => {
          range.insertNode(mark)
      }
      const ssml = fragmentToSSML(fragment, nodeFilter, { lang, alphabet })
@@ -12,7 +12,26 @@ index c656abb..1ad14f9 100644
 +        ssml.documentElement.setAttribute('data-heading', 'true')
      return { entries, ssml }
  }
-@@ -178,7 +182,181 @@ const skipLineHyphens = nodeFilter => nodeFilter && (node =>
+ 
+@@ -168,9 +172,14 @@ const NO_SPACE = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Sc
+ const noSpaceAtEnd = new RegExp(`${NO_SPACE}$`, 'u')
+ const noSpaceAtStart = new RegExp(`^${NO_SPACE}`, 'u')
+ 
+-const skipLineHyphens = nodeFilter => nodeFilter && (node =>
+-    node.nodeType === 1 && node.localName === LINE_HYPHEN
+-        ? NodeFilter.FILTER_REJECT : nodeFilter(node))
++const skipLineHyphens = nodeFilter => {
++    if (!nodeFilter) return nodeFilter
++    const wrapped = node =>
++        node.nodeType === 1 && node.localName === LINE_HYPHEN
++            ? NodeFilter.FILTER_REJECT : nodeFilter(node)
++    wrapped.skipRunningHeaders = nodeFilter.skipRunningHeaders
++    return wrapped
++}
+ 
+ // pdf.js ends each printed line with a <br> and no space, and the <br> is not
+ // read (#3771), so the last word of a line ran into the first of the next.
+@@ -178,7 +187,320 @@ const skipLineHyphens = nodeFilter => nodeFilter && (node =>
  // hyphenated across the break when the next line goes on in lowercase
  // (explanator-ily), keeping it before a capital (Javier-Castellanos). The
  // space is a text node of its own beside the <br>, where it doesn't render.
@@ -27,6 +46,7 @@ index c656abb..1ad14f9 100644
 +
 +const getPDFNodeMetrics = (node, textLayer, layerRect) => {
 +    let topPct = null
++    let leftPct = null
 +    let fontSize = 0
 +    for (let el = node.parentElement; el && el !== textLayer; el = el.parentElement) {
 +        const rawStyle = el.getAttribute?.('style') || ''
@@ -37,6 +57,24 @@ index c656abb..1ad14f9 100644
 +                if (Number.isFinite(parsed)) topPct = parsed
 +            }
 +        }
++        if (leftPct === null) {
++            const leftStyle = el.style?.left || rawStyle.match(/(?:^|;)\s*left\s*:\s*([^;]+)/i)?.[1]?.trim() || ''
++            if (leftStyle.endsWith('%')) {
++                const parsed = parseFloat(leftStyle)
++                if (Number.isFinite(parsed)) leftPct = parsed
++            }
++        }
++        if (!fontSize) {
++            // PDF.js v6 emits CSS custom property --font-height instead of inline font-size.
++            const fhRaw = el.style?.getPropertyValue?.('--font-height')
++                || rawStyle.match(/--font-height\s*:\s*([^;]+)/i)?.[1]?.trim()
++                || ''
++            const fhMatch = fhRaw.match(/(\d+(?:\.\d+)?)px/i)
++            if (fhMatch) {
++                const parsed = parseFloat(fhMatch[1])
++                if (Number.isFinite(parsed) && parsed > 0) fontSize = parsed
++            }
++        }
 +        if (!fontSize) {
 +            const fontStyle = el.style?.fontSize || rawStyle.match(/(?:^|;)\s*font-size\s*:\s*([^;]+)/i)?.[1]?.trim() || ''
 +            const match = fontStyle.match(/(\d+(?:\.\d+)?)px/i)
@@ -45,27 +83,117 @@ index c656abb..1ad14f9 100644
 +                if (Number.isFinite(parsed) && parsed > 0) fontSize = parsed
 +            }
 +        }
-+        if (topPct !== null && fontSize > 0) break
++        if (topPct !== null && leftPct !== null && fontSize > 0) break
 +    }
-+    if ((topPct === null || !fontSize) && node.parentElement && layerRect && layerRect.height > 0) {
++    if ((topPct === null || leftPct === null || !fontSize) && node.parentElement && layerRect && layerRect.height > 0) {
 +        const rect = node.parentElement.getBoundingClientRect?.()
 +        if (rect && rect.height > 0) {
 +            if (topPct === null) topPct = ((rect.top - layerRect.top) / layerRect.height) * 100
++            if (leftPct === null && layerRect.width > 0) {
++                leftPct = ((rect.left - layerRect.left) / layerRect.width) * 100
++            }
 +            if (!fontSize) fontSize = rect.height
 +        }
 +    }
-+    return { topPct, fontSize }
++    return { topPct, leftPct, fontSize }
 +}
 +
-+const standalonePageNumberRe =
-+    /^(?:[-–—]\s*)?(?:page\s*)?(?:\d{1,5}(?:\s*(?:of|\/)\s*\d{1,5})?|[ivxlcdm]{1,8})(?:\s*[-–—])?$/i
-+const edgePageMarkerHeaderRe =
-+    /^(?:\d{1,5}|[ivxlcdm]{1,8})\s+\S|\S\s+(?:\d{1,5}|[ivxlcdm]{1,8})$/i
-+const sentenceEndRe = /[.!?]["”’)\]]*$/
-+const pdfFootnoteStartRe = /^\s*(?:\d{1,3}|[†‡*§])[.)]?\s+\S/
++const arabicPageNumberRe =
++    /^(?:[-–—]\s*)?(?:page\s*)?\d{1,5}(?:\s*(?:of|\/)\s*\d{1,5})?(?:\s*[-–—])?$/i
++const strictRomanLowerRe = /^(?:x?c|l?x{0,3})(?:ix|iv|v?i{0,3})$/
++const sentenceEndRe = /[.!?]["”’')\]]*$/
++const pdfFootnoteStartRe = /^\s*(?:[†‡*§]\s*\S|\d{1,3}[.)]\s+\S|\d{1,3}\s+[A-Z])/
++
++const isStrictRomanNumeral = (raw, allowSingleI = false) => {
++    const cleaned = raw.trim().replace(/^[-–—]\s*|\s*[-–—]$/g, '').trim()
++    if (!cleaned || cleaned.length > 8) return false
++    // Require uniform case (e.g. "xiv" or "XIV", never "Xiv" or English words).
++    const isAllLower = cleaned === cleaned.toLowerCase()
++    const isAllUpper = cleaned === cleaned.toUpperCase()
++    if (!isAllLower && !isAllUpper) return false
++    const lower = cleaned.toLowerCase()
++    if (!allowSingleI && lower === 'i') return false
++    return strictRomanLowerRe.test(lower)
++}
++
++const isStandalonePageToken = (text, allowSingleI = false) => {
++    const t = text.trim()
++    if (!t) return false
++    if (arabicPageNumberRe.test(t)) return true
++    return isStrictRomanNumeral(t, allowSingleI)
++}
++
++const isYearLike = token => {
++    if (!/^\d{4}$/.test(token)) return false
++    const n = parseInt(token, 10)
++    return n >= 1500 && n <= 2099
++}
++
++const hasStrictEdgePageMarker = text => {
++    const t = text.trim()
++    const words = t.split(/\s+/).filter(Boolean)
++    if (words.length < 2 || words.length > 8 || t.length > 65) return false
++    const first = words[0]
++    const last = words[words.length - 1]
++    const firstIsNum = /^\d{1,4}$/.test(first) && !isYearLike(first)
++    const lastIsNum = /^\d{1,4}$/.test(last) && !isYearLike(last)
++    const firstIsRoman = first.length >= 2 && isStrictRomanNumeral(first, false)
++    const lastIsRoman = last.length >= 2 && isStrictRomanNumeral(last, false)
++    return firstIsNum || lastIsNum || firstIsRoman || lastIsRoman
++}
++
++const computeLineGapStats = items => {
++    const sorted = [...items].sort((a, b) => (a.leftPct ?? 0) - (b.leftPct ?? 0))
++    let maxHorizontalGap = 0
++    let splitIdx = -1
++    for (let i = 1; i < sorted.length; i++) {
++        if (sorted[i].leftPct === null || sorted[i - 1].leftPct === null) continue
++        const gap = sorted[i].leftPct - sorted[i - 1].leftPct
++        if (gap > maxHorizontalGap) {
++            maxHorizontalGap = gap
++            splitIdx = i
++        }
++    }
++    const leftText = splitIdx > 0
++        ? sorted.slice(0, splitIdx).map(i => i.text).join(' ').replace(/\s+/g, ' ').trim()
++        : ''
++    const rightText = splitIdx > 0
++        ? sorted.slice(splitIdx).map(i => i.text).join(' ').replace(/\s+/g, ' ').trim()
++        : ''
++    return { sorted, maxHorizontalGap, leftText, rightText }
++}
++
++const isTwoColumnBodyRow = line =>
++    line.maxHorizontalGap >= 15 && line.leftText.length >= 20 && line.rightText.length >= 20
++
++const isSplitRunningHeaderOrFooter = line => {
++    if (isTwoColumnBodyRow(line)) return false
++    if (line.maxHorizontalGap < 20) return false
++    const words = line.text.split(/\s+/).filter(Boolean)
++    if (words.length < 2 || words.length > 8) return false
++    return isStandalonePageToken(line.leftText, false) || isStandalonePageToken(line.rightText, false)
++}
++
++const isProtectedBodyLine = (line, medianFontSize) => {
++    const t = line.text
++    if (!t) return true
++    if (isTwoColumnBodyRow(line)) return true
++    if (t.length > 75) return true
++    if (medianFontSize > 0 && line.fontSize > medianFontSize * 1.03) return true
++    if (sentenceEndRe.test(t) || /[,;:\-–—]$/.test(t)) return true
++    if (/^[a-z]/.test(t) && !isSplitRunningHeaderOrFooter(line)) {
++        const firstWord = t.split(/\s+/)[0] || ''
++        if (!isStrictRomanNumeral(firstWord, false)) return true
++    }
++    if (/^["“‘']/.test(t)) return true
++    if (/[.!?]\s+[A-Z]/.test(t)) return true
++    if (t.split(/\s+/).filter(Boolean).length >= 10) return true
++    return false
++}
 +
 +const findSkippedPDFTextNodes = (doc, textLayer, nodeFilter) => {
 +    const skipped = new Set()
++    const skipRunningHeaders = nodeFilter?.skipRunningHeaders !== false
 +    const layerRect = textLayer.getBoundingClientRect?.()
 +    const walker = doc.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT)
 +    const items = []
@@ -75,12 +203,13 @@ index c656abb..1ad14f9 100644
 +            skipped.add(node)
 +            continue
 +        }
-+        const { topPct, fontSize } = getPDFNodeMetrics(node, textLayer, layerRect)
-+        if (topPct !== null) items.push({ node, topPct, fontSize, text: node.nodeValue })
++        if (!skipRunningHeaders) continue
++        const { topPct, leftPct, fontSize } = getPDFNodeMetrics(node, textLayer, layerRect)
++        if (topPct !== null) items.push({ node, topPct, leftPct, fontSize, text: node.nodeValue })
 +    }
-+    if (!items.length) return skipped
++    if (!skipRunningHeaders || !items.length) return skipped
 +
-+    items.sort((a, b) => a.topPct - b.topPct)
++    items.sort((a, b) => a.topPct - b.topPct || (a.leftPct ?? 0) - (b.leftPct ?? 0))
 +    const lines = []
 +    for (const item of items) {
 +        const prevLine = lines[lines.length - 1]
@@ -93,20 +222,25 @@ index c656abb..1ad14f9 100644
 +    // Leave synthetic DOM tests and sparse cover/title pages intact.
 +    if (lines.length < 4) return skipped
 +
-+    const lineFontSizes = []
 +    for (const line of lines) {
-+        line.text = line.items.map(i => i.text).join(' ').replace(/\s+/g, ' ').trim()
-+        const sizes = line.items.map(i => i.fontSize).filter(s => s > 0).sort((a, b) => a - b)
++        const { sorted, maxHorizontalGap, leftText, rightText } = computeLineGapStats(line.items)
++        line.items = sorted
++        line.maxHorizontalGap = maxHorizontalGap
++        line.leftText = leftText
++        line.rightText = rightText
++        line.text = sorted.map(i => i.text).join(' ').replace(/\s+/g, ' ').trim()
++        const sizes = sorted.map(i => i.fontSize).filter(s => s > 0).sort((a, b) => a - b)
 +        line.fontSize = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 0
-+        if (line.fontSize > 0) lineFontSizes.push(line.fontSize)
 +    }
++
++    const bodyLines = lines.filter(l => l.topPct > 12 && l.topPct < 88)
 +    let medianFontSize = 0
-+    const bodyPool = lines.filter(l => l.topPct > 13 && l.topPct < 86 && l.fontSize > 0)
-+    const sizeSource = bodyPool.length ? bodyPool : lines.filter(l => l.fontSize > 0)
-+    if (sizeSource.length) {
++    const sizeSource = bodyLines.filter(l => l.fontSize > 0)
++    const effectiveSizeSource = sizeSource.length ? sizeSource : lines.filter(l => l.fontSize > 0)
++    if (effectiveSizeSource.length) {
 +        let totalChars = 0
 +        const buckets = new Map()
-+        for (const l of sizeSource) {
++        for (const l of effectiveSizeSource) {
 +            const w = Math.max(1, l.text.length)
 +            totalChars += w
 +            buckets.set(l.fontSize, (buckets.get(l.fontSize) || 0) + w)
@@ -121,66 +255,90 @@ index c656abb..1ad14f9 100644
 +        }
 +    }
 +
++    const pitchPool = bodyLines.length >= 2 ? bodyLines : lines
++    const dys = []
++    for (let i = 1; i < pitchPool.length; i++) {
++        const dy = pitchPool[i].topPct - pitchPool[i - 1].topPct
++        if (dy > 0.6 && dy <= 8.0) dys.push(dy)
++    }
++    dys.sort((a, b) => a - b)
++    let medianLinePitch = 0
++    if (dys.length) {
++        // Lower 60% median tracks single-line leading instead of paragraph gaps.
++        const coreCount = Math.max(1, Math.floor(dys.length * 0.6))
++        medianLinePitch = dys[Math.floor((coreCount - 1) / 2)]
++    }
++    const headerGapMin = medianLinePitch > 0 ? Math.max(medianLinePitch * 2.1, 3.2) : 4.0
++
 +    const skipLine = line => {
 +        line.skipped = true
 +        for (const item of line.items) skipped.add(item.node)
 +    }
 +
++    const isShortUpperChrome = text =>
++        text.length <= 50 && /[A-Z]/.test(text) && /^[A-Z0-9\s:–—-]+$/.test(text)
++
++    // Top scan: check line 0; only inspect line 1 if line 0 was a standalone page number.
 +    const topScanLimit = Math.min(2, lines.length - 1)
 +    for (let i = 0; i < topScanLimit; i++) {
 +        const line = lines[i]
-+        if (line.topPct > 13) break
-+        if (standalonePageNumberRe.test(line.text)) {
++        if (line.topPct > 11.5) break
++        const nextLine = lines[i + 1]
++        const isolatedTop = nextLine && nextLine.topPct - line.topPct >= headerGapMin
++        const smallerTop = medianFontSize > 0 && line.fontSize > 0 && line.fontSize <= medianFontSize * 0.88
++        if (isStandalonePageToken(line.text, Boolean(line.topPct <= 9.5 && (isolatedTop || smallerTop)))) {
 +            skipLine(line)
 +            continue
 +        }
-+        const nextLine = lines[i + 1]
-+        const isolatedTop = nextLine && nextLine.topPct - line.topPct >= 2.2
-+        const smallerTop = medianFontSize > 0 && line.fontSize > 0 && line.fontSize <= medianFontSize * 0.96
-+        if (
-+            line.text.length <= 95 &&
-+            !sentenceEndRe.test(line.text) &&
-+            (edgePageMarkerHeaderRe.test(line.text) || isolatedTop || smallerTop)
-+        ) {
++        const strongHeader =
++            !isProtectedBodyLine(line, medianFontSize) &&
++            (isSplitRunningHeaderOrFooter(line) ||
++                (smallerTop && (isolatedTop || line.topPct <= 9.5)) ||
++                (isolatedTop && line.topPct <= 9.5 &&
++                    (hasStrictEdgePageMarker(line.text) || isShortUpperChrome(line.text))))
++        if (strongHeader) {
 +            skipLine(line)
-+        } else {
-+            break
 +        }
++        break
 +    }
 +
++    // Bottom scan: check last line; break immediately if kept so lines[N-2] is never swallowed.
 +    const bottomScanStart = Math.max(topScanLimit, lines.length - 2)
 +    for (let i = lines.length - 1; i >= bottomScanStart; i--) {
 +        const line = lines[i]
-+        if (line.topPct < 86 || line.skipped) continue
-+        if (standalonePageNumberRe.test(line.text)) {
++        if (line.topPct < 88.5 || line.skipped) break
++        const prevLine = lines[i - 1]
++        const isolatedBottom = prevLine && line.topPct - prevLine.topPct >= headerGapMin
++        const smallerBottom = medianFontSize > 0 && line.fontSize > 0 && line.fontSize <= medianFontSize * 0.88
++        if (isStandalonePageToken(line.text, Boolean(line.topPct >= 90.5 && (isolatedBottom || smallerBottom)))) {
 +            skipLine(line)
 +            continue
 +        }
-+        const prevLine = lines[i - 1]
-+        const isolatedBottom = prevLine && line.topPct - prevLine.topPct >= 2.2
-+        const smallerBottom = medianFontSize > 0 && line.fontSize > 0 && line.fontSize <= medianFontSize * 0.96
-+        if (
-+            line.text.length <= 95 &&
-+            !sentenceEndRe.test(line.text) &&
-+            (edgePageMarkerHeaderRe.test(line.text) || isolatedBottom || smallerBottom)
-+        ) {
++        const strongFooter =
++            !isProtectedBodyLine(line, medianFontSize) &&
++            (isSplitRunningHeaderOrFooter(line) ||
++                (smallerBottom && (isolatedBottom || line.topPct >= 90.5)) ||
++                (isolatedBottom && line.topPct >= 90.5 &&
++                    (hasStrictEdgePageMarker(line.text) || isShortUpperChrome(line.text))))
++        if (strongFooter) {
 +            skipLine(line)
 +        }
++        break
 +    }
 +
 +    if (medianFontSize > 0) {
 +        let inBottomFootnote = false
 +        for (const line of lines) {
 +            if (line.skipped || line.topPct < 72 || line.fontSize <= 0) {
-+                if (line.topPct >= 72 && line.fontSize > medianFontSize * 0.92) {
++                if (line.topPct >= 72 && line.fontSize > medianFontSize * 0.9) {
 +                    inBottomFootnote = false
 +                }
 +                continue
 +            }
-+            if (line.fontSize <= medianFontSize * 0.88 && pdfFootnoteStartRe.test(line.text)) {
++            if (line.fontSize <= medianFontSize * 0.86 && pdfFootnoteStartRe.test(line.text)) {
 +                inBottomFootnote = true
 +                skipLine(line)
-+            } else if (inBottomFootnote && line.fontSize <= medianFontSize * 0.9) {
++            } else if (inBottomFootnote && line.fontSize <= medianFontSize * 0.88) {
 +                skipLine(line)
 +            } else {
 +                inBottomFootnote = false
@@ -195,7 +353,7 @@ index c656abb..1ad14f9 100644
      const walker = doc.createTreeWalker(textLayer, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
      const wraps = []
      let last = null, br = null
-@@ -187,7 +365,7 @@ const joinPDFLines = (doc, textLayer) => {
+@@ -187,7 +509,7 @@ const joinPDFLines = (doc, textLayer) => {
              if (node.localName === 'br') br = last ? { br: node, before: last } : null
              continue
          }
@@ -204,7 +362,7 @@ index c656abb..1ad14f9 100644
          if (br) wraps.push({ ...br, after: node })
          br = null
          last = node
-@@ -212,16 +390,43 @@ const joinPDFLines = (doc, textLayer) => {
+@@ -212,16 +534,43 @@ const joinPDFLines = (doc, textLayer) => {
  // Text nodes are split at sentence boundaries so that every block range
  // aligns with node edges — this prevents the text walker from including
  // text outside the sentence in word marks.
@@ -253,7 +411,7 @@ index c656abb..1ad14f9 100644
      if (!nodes.length) return
  
      const fullText = nodes.map(n => n.nodeValue).join('')
-@@ -250,15 +455,18 @@ function* getPDFSentenceBlocks(doc, textLayer) {
+@@ -250,15 +599,18 @@ function* getPDFSentenceBlocks(doc, textLayer) {
          }
      }
  
@@ -275,7 +433,7 @@ index c656abb..1ad14f9 100644
          if (isEnd) {
              const range = doc.createRange()
              range.setStart(nodes[groupStart], 0)
-@@ -280,7 +488,7 @@ function* getBlocks(doc, nodeFilter) {
+@@ -280,7 +632,7 @@ function* getBlocks(doc, nodeFilter) {
      // For PDF text layers, yield sentence-level blocks
      const textLayer = root.querySelector?.('.textLayer')
      if (textLayer) {
@@ -284,7 +442,7 @@ index c656abb..1ad14f9 100644
          return
      }
  
-@@ -311,10 +519,17 @@ function* getBlocks(doc, nodeFilter) {
+@@ -311,10 +663,17 @@ function* getBlocks(doc, nodeFilter) {
          }
          if (blockTags.has(name)) {
              if (last) {

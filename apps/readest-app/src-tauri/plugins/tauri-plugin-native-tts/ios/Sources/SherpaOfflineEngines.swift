@@ -101,17 +101,21 @@ private func runGeneration(
     genCfg.extra = pool.dup(extra)
   }
 
-  let audioPtr: UnsafePointer<SherpaOnnxGeneratedAudio>? = text.withCString { textC in
-    if let ref = referenceAudio, !ref.isEmpty {
-      return ref.withUnsafeBufferPointer { buf in
-        genCfg.reference_audio = buf.baseAddress
-        genCfg.reference_audio_len = Int32(buf.count)
-        return SherpaOnnxOfflineTtsGenerateWithConfig(
-          tts, textC, &genCfg, sherpaProgressBridge, cbPtr)
+  let audioPtr: UnsafePointer<SherpaOnnxGeneratedAudio>? = withExtendedLifetime(pool) {
+    withExtendedLifetime(cbState) {
+      text.withCString { textC in
+        if let ref = referenceAudio, !ref.isEmpty {
+          return ref.withUnsafeBufferPointer { buf in
+            genCfg.reference_audio = buf.baseAddress
+            genCfg.reference_audio_len = Int32(buf.count)
+            return SherpaOnnxOfflineTtsGenerateWithConfig(
+              tts, textC, &genCfg, sherpaProgressBridge, cbPtr)
+          }
+        } else {
+          return SherpaOnnxOfflineTtsGenerateWithConfig(
+            tts, textC, &genCfg, sherpaProgressBridge, cbPtr)
+        }
       }
-    } else {
-      return SherpaOnnxOfflineTtsGenerateWithConfig(
-        tts, textC, &genCfg, sherpaProgressBridge, cbPtr)
     }
   }
 
@@ -180,7 +184,7 @@ final class KokoroOfflineEngine {
     cfg.model.kokoro.lexicon = pool.dup(lexicon)
     cfg.model.kokoro.length_scale = 1.0
 
-    guard let created = SherpaOnnxCreateOfflineTts(&cfg) else {
+    guard let created = withExtendedLifetime(pool, { SherpaOnnxCreateOfflineTts(&cfg) }) else {
       throw PersonalVoiceError("VOICE_RUNTIME_UNAVAILABLE")
     }
     tts = created
@@ -247,7 +251,7 @@ final class SupertonicOfflineEngine {
       modelDir.appendingPathComponent("unicode_indexer.bin").path)
     cfg.model.supertonic.voice_style = pool.dup(modelDir.appendingPathComponent("voice.bin").path)
 
-    guard let created = SherpaOnnxCreateOfflineTts(&cfg) else {
+    guard let created = withExtendedLifetime(pool, { SherpaOnnxCreateOfflineTts(&cfg) }) else {
       throw PersonalVoiceError("VOICE_RUNTIME_UNAVAILABLE")
     }
     tts = created
@@ -269,7 +273,7 @@ final class SupertonicOfflineEngine {
       speed: 1.0,
       referenceAudio: nil,
       referenceSampleRate: 0,
-      numSteps: 0,
+      numSteps: 5,
       extraJson: nil,
       cancelFlag: cancelFlag)
   }
@@ -312,7 +316,7 @@ final class PocketOfflineEngine {
       modelDir.appendingPathComponent("token_scores.json").path)
     cfg.model.pocket.voice_embedding_cache_capacity = 8
 
-    guard let created = SherpaOnnxCreateOfflineTts(&cfg) else {
+    guard let created = withExtendedLifetime(pool, { SherpaOnnxCreateOfflineTts(&cfg) }) else {
       throw PersonalVoiceError("VOICE_RUNTIME_UNAVAILABLE")
     }
     tts = created
