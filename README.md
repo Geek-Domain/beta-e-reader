@@ -19,10 +19,10 @@ Download **βeta E-Reader 0.12.33** from [GitHub Releases](https://github.com/Ge
 | Platform | Asset | Requirements | Size | SHA-256 |
 | --- | --- | --- | --- | --- |
 | **Android** (ARM64) | [Beta-E-Reader-0.12.33-arm64.apk](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.33-beta-reader/Beta-E-Reader-0.12.33-arm64.apk) | Android 8 or later | `123,193,899` bytes | `5f3899e843d1a713548b82da4c0a6b76c792a7514d7223cce6516c04ae4a790d` |
-| **iOS** (ARM64, unsigned sideload) | [Beta-E-Reader-0.12.33-ios-unsigned.ipa](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.33-beta-reader/Beta-E-Reader-0.12.33-ios-unsigned.ipa) | iOS 16.4 or later | `67,164,712` bytes | `fe3affd72a0421e969d4c302164b3387a81976b6ec1da5dca0fac57f3e282c69` |
+| **iOS** (ARM64, unsigned sideload) | [Beta-E-Reader-0.12.33-ios-unsigned.ipa](https://github.com/Geek-Domain/beta-e-reader/releases/download/v0.12.33-beta-reader/Beta-E-Reader-0.12.33-ios-unsigned.ipa) | iOS 16.4 or later | `76,175,986` bytes | `336a2f8aade1b223624cc981a4d790df01e863b469a034f00c0634d9181e5652` |
 
 * **Android install / upgrade:** Install the APK over the existing playback preview in place to keep your library intact. Back up your books before testing.
-* **iOS sideload (Phase 1):** Download the unsigned `.ipa` and install it with **AltStore**, **SideStore**, or **Sideloadly** (uses 1 free Apple ID App ID slot; refresh every 7 days on a free account). Trust your developer profile under **Settings → General → VPN & Device Management** if prompted. Phase 1 includes PDF Reflow, built-in Apple Vision offline OCR (no language pack downloads required), Edge TTS, Gemini TTS (BYOK), OmniRoute, iOS System voices, Sync, and Commute Mode. On-device Sherpa-ONNX offline voices (Kokoro, Supertonic, Pocket) are currently Android-only.
+* **iOS sideload (full offline parity):** Download the unsigned `.ipa` and install it with **AltStore**, **SideStore**, or **Sideloadly** (uses 1 free Apple ID App ID slot; refresh every 7 days on a free account). Trust your developer profile under **Settings → General → VPN & Device Management** if prompted. Includes full offline Sherpa-ONNX neural narration (**Kokoro** 27 voices, **Supertonic** 10 voices, and **Pocket TTS** + **Voice Studio** personal voice cloning with microphone recording), PDF Reflow, built-in Apple Vision offline OCR (no language pack downloads required), Edge TTS, Gemini TTS (BYOK), OmniRoute, iOS System voices, Sync, and Commute Mode. Offline voice model packs download on demand inside the app and stay on your device.
 
 * **Reading & layout:** Swipe left to advance to the next page and right to go back in paginated mode, with configurable page-turn animations and a reverse-swipe toggle.
 * **PDF Reflow & offline OCR:** Reflow dense multi-column PDFs into clean single-column text with adjustable typography and themes. Run on-device Tesseract OCR across 21 downloadable language packs (with background book OCR) without uploading pages.
@@ -62,7 +62,7 @@ Use your own signing key for your own builds. The Android preview uses `com.geek
 
 ## Build the iOS sideload IPA
 
-The unsigned ARM64 `.ipa` (`com.geekdomain.betaereader`) builds on GitHub Actions via [`.github/workflows/ios-beta-build.yml`](.github/workflows/ios-beta-build.yml) (`workflow_dispatch`, defaults to `macos-15-intel`). It applies [`tools/building-hub/prepare-ios-sideload.py`](tools/building-hub/prepare-ios-sideload.py) to exclude paid entitlements, widgets, and CarPlay extensions, embeds Apple Vision offline OCR, strips unreferenced framework stubs, and verifies the resulting `.ipa`.
+The unsigned ARM64 `.ipa` (`com.geekdomain.betaereader`) builds on GitHub Actions via [`.github/workflows/ios-beta-build.yml`](.github/workflows/ios-beta-build.yml) (`workflow_dispatch`, defaults to `macos-15-intel`). It fetches hash-pinned static Sherpa-ONNX and ONNX Runtime XCFrameworks via [`apps/readest-app/scripts/prepare-personal-voice-ios.py`](apps/readest-app/scripts/prepare-personal-voice-ios.py), applies [`tools/building-hub/prepare-ios-sideload.py`](tools/building-hub/prepare-ios-sideload.py) to exclude paid entitlements, widgets, and CarPlay extensions, embeds Apple Vision offline OCR, strips unreferenced framework stubs, and verifies the resulting `.ipa`.
 
 ## Origin and licence
 
