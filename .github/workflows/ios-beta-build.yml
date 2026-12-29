@@ -154,7 +154,7 @@ jobs:
           export CXXFLAGS_x86_64_apple_darwin="-isysroot $MACOS_SDK"
           export RUST_BACKTRACE=1
           cd apps/readest-app/src-tauri
-          cargo build --target aarch64-apple-ios --features tauri/custom-protocol --lib --release
+          cargo rustc --target aarch64-apple-ios --features tauri/custom-protocol --lib --release --crate-type staticlib
           cd "$GITHUB_WORKSPACE"
           LIB_SRC="target/aarch64-apple-ios/release/libreadestlib.a"
           if [ ! -f "$LIB_SRC" ]; then
