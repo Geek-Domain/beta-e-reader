@@ -86,8 +86,8 @@ final class PersonalVoiceCommands {
       "active": progressActive,
       "target": progressTarget,
       "phase": progressPhase,
-      "bytes": progressBytes,
-      "totalBytes": progressTotalBytes,
+      "bytes": Int(progressBytes),
+      "totalBytes": Int(progressTotalBytes),
     ]
     stateLock.unlock()
     return obj
@@ -146,7 +146,7 @@ final class PersonalVoiceCommands {
       invoke.resolve([
         "supported": supported,
         "installed": supported && files.pocketInstalled(),
-        "modelBytes": PocketModelPin.bytes,
+        "modelBytes": Int(PocketModelPin.bytes),
         "modelId": PocketModelPin.dirName,
         "profiles": profiles,
       ])
@@ -157,7 +157,7 @@ final class PersonalVoiceCommands {
       invoke.resolve([
         "supported": supported,
         "installed": supported && files.kokoroInstalled(),
-        "modelBytes": KokoroModelPin.bytes,
+        "modelBytes": Int(KokoroModelPin.bytes),
         "modelId": KokoroModelPin.dirName,
       ])
       return
@@ -167,7 +167,7 @@ final class PersonalVoiceCommands {
       invoke.resolve([
         "supported": supported,
         "installed": supported && files.supertonicInstalled(),
-        "modelBytes": SupertonicModelPin.bytes,
+        "modelBytes": Int(SupertonicModelPin.bytes),
         "modelId": SupertonicModelPin.dirName,
       ])
       return
@@ -358,9 +358,9 @@ final class PersonalVoiceCommands {
       files.markProfileReady(id: id)
       invoke.resolve([
         "audio": res.wavBase64,
-        "elapsedMs": res.elapsedMs,
-        "firstAudioMs": res.firstAudioMs,
-        "durationMs": res.durationMs,
+        "elapsedMs": Int(res.elapsedMs),
+        "firstAudioMs": Int(res.firstAudioMs),
+        "durationMs": Int(res.durationMs),
       ])
 
     case "kokoro_synthesize":
@@ -381,9 +381,9 @@ final class PersonalVoiceCommands {
         cancelFlag: cancelFlag)
       invoke.resolve([
         "audio": res.wavBase64,
-        "elapsedMs": res.elapsedMs,
-        "firstAudioMs": res.firstAudioMs,
-        "durationMs": res.durationMs,
+        "elapsedMs": Int(res.elapsedMs),
+        "firstAudioMs": Int(res.firstAudioMs),
+        "durationMs": Int(res.durationMs),
       ])
 
     case "supertonic_synthesize":
@@ -404,9 +404,9 @@ final class PersonalVoiceCommands {
         cancelFlag: cancelFlag)
       invoke.resolve([
         "audio": res.wavBase64,
-        "elapsedMs": res.elapsedMs,
-        "firstAudioMs": res.firstAudioMs,
-        "durationMs": res.durationMs,
+        "elapsedMs": Int(res.elapsedMs),
+        "firstAudioMs": Int(res.firstAudioMs),
+        "durationMs": Int(res.durationMs),
       ])
 
     case "release":
