@@ -132,6 +132,8 @@ def patch_project_yml(yml_text: str, version: str, build_num: str) -> str:
         f"        MARKETING_VERSION: \"{version}\"\n"
         f"        CURRENT_PROJECT_VERSION: \"{build_num}\"\n"
         "        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon\n"
+        "        FRAMEWORK_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/ios-sherpa/sherpa-onnx.xcframework/ios-arm64 $(PROJECT_DIR)/Externals/ios-sherpa/onnxruntime.xcframework/ios-arm64\n"
+        "        OTHER_LDFLAGS[arch=arm64]: $(inherited) -framework SherpaOnnxC -framework onnxruntime -framework CoreML -framework Accelerate -lc++ -lbz2\n"
     )
     if "CODE_SIGNING_ALLOWED" not in out:
         out = out.replace(marker, inject, 1)
@@ -354,6 +356,12 @@ def self_test() -> None:
     assert "Vision.framework" in patched
     assert "PDFKit.framework" in patched
     assert "CODE_SIGNING_ALLOWED: \"NO\"" in patched
+    assert "SherpaOnnxC" in patched
+    assert "onnxruntime" in patched
+    assert "CoreML" in patched
+    assert "Accelerate" in patched
+    assert "-lc++" in patched
+    assert "-lbz2" in patched
     assert "xcode-script" not in patched
     assert "Using prebuilt Externals/arm64/${CONFIGURATION}/libapp.a" in patched
     assert "com.bilingify.readest" not in "\n".join(

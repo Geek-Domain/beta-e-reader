@@ -66,6 +66,12 @@ jobs:
             . -> target
             apps/readest-app/src-tauri -> target
 
+      - name: Cache iOS Sherpa-ONNX & ONNX Runtime XCFrameworks
+        uses: actions/cache@v4
+        with:
+          path: .runtime/personal-voice-ios
+          key: ios-sherpa-${{ hashFiles('apps/readest-app/scripts/prepare-personal-voice-ios.py') }}
+
       - name: Install xcodegen
         run: brew install xcodegen
 
@@ -116,6 +122,7 @@ jobs:
           fi
           cp /tmp/tracked-apple/project.yml "$APPLE_DIR/project.yml"
           mkdir -p "$APPLE_DIR/Readest_iOS"
+          python3 apps/readest-app/scripts/prepare-personal-voice-ios.py
           python3 tools/building-hub/prepare-ios-sideload.py --prepare --build-number "${{ steps.meta.outputs.build_num }}"
           cd "$APPLE_DIR"
           xcodegen generate --spec project.yml

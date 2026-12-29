@@ -1,0 +1,5 @@
+module CSherpaOnnx {
+  header "sherpa-onnx/c-api/c-api.h"
+  header "bh_tar_bz2.h"
+  export *
+}

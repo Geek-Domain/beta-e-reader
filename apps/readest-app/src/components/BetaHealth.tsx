@@ -178,7 +178,7 @@ export default function BetaHealth({ onClose }: { onClose: () => void }) {
             </BoxedList>
             <p>
               {_(
-                'Android can hide audio outputs. Play a short tone to check the current speaker or headphones.',
+                'Mobile devices can hide audio outputs. Play a short tone to check the current speaker or headphones.',
               )}
             </p>
             <button type='button' className='btn btn-outline' onClick={testSound}>

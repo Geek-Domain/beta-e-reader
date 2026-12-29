@@ -227,13 +227,13 @@ pub(crate) async fn personal_voice<R: Runtime>(
     app: AppHandle<R>,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         tauri::async_runtime::spawn_blocking(move || app.native_tts().personal_voice(payload))
             .await
             .map_err(|error| crate::Error::NativeTTSError(error.to_string()))?
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let _ = (app, payload);
         Err(crate::Error::NativeTTSError(

@@ -520,7 +520,7 @@ const VoiceStudio: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   'Install the free offline English voice model to turn your prepared recording into a narration voice. Recordings stay on this device.',
                 )
               : _(
-                  'Offline personal narration requires the Android ARM64 build on Android 8 or newer. Recording preparation is available here.',
+                  'Offline personal narration requires the Android ARM64 (Android 8+) or iOS ARM64 (iOS 16.4+) build. Recording preparation is available here.',
                 )}
         </p>
         {native?.installed && (

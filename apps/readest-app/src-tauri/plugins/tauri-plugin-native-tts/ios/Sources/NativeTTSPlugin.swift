@@ -259,6 +259,11 @@ class NativeTTSPlugin: Plugin, AVSpeechSynthesizerDelegate {
   // is matched by this flag, not by time.
   private var interruptionForwarded = false
 
+  // Offline Sherpa-ONNX TTS (Kokoro, Supertonic, Pocket Voice Studio) & mic recorder.
+  private let personalVoiceCommands = PersonalVoiceCommands()
+  private var voiceRecorder: AVAudioRecorder?
+  private var voiceRecordingUrl: URL?
+
   private func withinSessionOpWindow() -> Bool {
     return Date().timeIntervalSince(lastSessionOpTime) < 2.0
   }
@@ -636,6 +641,138 @@ class NativeTTSPlugin: Plugin, AVSpeechSynthesizerDelegate {
 
   @objc public override func requestPermissions(_ invoke: Invoke) {
     invoke.resolve(["postNotification": "granted"])
+  }
+
+  // MARK: - Personal / Offline Neural Voices (Sherpa-ONNX v2.0.1)
+
+  @objc public func personal_voice(_ invoke: Invoke) {
+    let args: PersonalVoiceArgs
+    do {
+      args = try invoke.parseArgs(PersonalVoiceArgs.self)
+    } catch {
+      invoke.reject("INVALID_VOICE_REQUEST")
+      return
+    }
+    switch args.action ?? "status" {
+    case "record_start":
+      startVoiceRecording(invoke)
+    case "record_stop":
+      stopVoiceRecording(invoke)
+    case "record_cancel":
+      cancelVoiceRecording(invoke)
+    default:
+      personalVoiceCommands.handle(args, invoke)
+    }
+  }
+
+  private func startVoiceRecording(_ invoke: Invoke) {
+    if voiceRecorder != nil {
+      invoke.reject("RECORDING_ALREADY_ACTIVE")
+      return
+    }
+    let session = AVAudioSession.sharedInstance()
+    let beginRecording = { [weak self] in
+      guard let self = self else {
+        invoke.reject("MICROPHONE_RECORDING_FAILED")
+        return
+      }
+      if self.voiceRecorder != nil {
+        invoke.reject("RECORDING_ALREADY_ACTIVE")
+        return
+      }
+      let outUrl = FileManager.default.temporaryDirectory
+        .appendingPathComponent("voice-sample-\(UUID().uuidString).m4a")
+      let settings: [String: Any] = [
+        AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+        AVSampleRateKey: 24_000,
+        AVNumberOfChannelsKey: 1,
+        AVEncoderBitRateKey: 96_000,
+        AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+      ]
+      do {
+        try session.setCategory(
+          .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try session.setActive(true)
+        let recorder = try AVAudioRecorder(url: outUrl, settings: settings)
+        recorder.prepareToRecord()
+        guard recorder.record(forDuration: 299.0) else {
+          try? FileManager.default.removeItem(at: outUrl)
+          self.claimAudioSession()
+          invoke.reject("MICROPHONE_RECORDING_FAILED")
+          return
+        }
+        self.voiceRecorder = recorder
+        self.voiceRecordingUrl = outUrl
+        invoke.resolve()
+      } catch {
+        try? FileManager.default.removeItem(at: outUrl)
+        self.claimAudioSession()
+        invoke.reject("MICROPHONE_RECORDING_FAILED")
+      }
+    }
+
+    switch session.recordPermission {
+    case .granted:
+      DispatchQueue.main.async(execute: beginRecording)
+    case .denied:
+      invoke.reject("MICROPHONE_PERMISSION_DENIED")
+    case .undetermined:
+      session.requestRecordPermission { granted in
+        DispatchQueue.main.async {
+          if granted {
+            beginRecording()
+          } else {
+            invoke.reject("MICROPHONE_PERMISSION_DENIED")
+          }
+        }
+      }
+    @unknown default:
+      invoke.reject("MICROPHONE_PERMISSION_DENIED")
+    }
+  }
+
+  private func stopVoiceRecording(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      guard let recorder = self.voiceRecorder, let outUrl = self.voiceRecordingUrl else {
+        invoke.reject("MICROPHONE_RECORDING_FAILED")
+        return
+      }
+      recorder.stop()
+      self.voiceRecorder = nil
+      self.voiceRecordingUrl = nil
+      defer {
+        try? FileManager.default.removeItem(at: outUrl)
+        self.claimAudioSession()
+      }
+      do {
+        let data = try Data(contentsOf: outUrl)
+        guard data.count >= 1 && data.count <= 16 * 1024 * 1024 else {
+          invoke.reject("MICROPHONE_RECORDING_FAILED")
+          return
+        }
+        invoke.resolve([
+          "audio": data.base64EncodedString(),
+          "mime": "audio/mp4",
+        ])
+      } catch {
+        invoke.reject("MICROPHONE_RECORDING_FAILED")
+      }
+    }
+  }
+
+  private func cancelVoiceRecording(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      if let recorder = self.voiceRecorder {
+        recorder.stop()
+        self.voiceRecorder = nil
+      }
+      if let outUrl = self.voiceRecordingUrl {
+        try? FileManager.default.removeItem(at: outUrl)
+        self.voiceRecordingUrl = nil
+      }
+      self.claimAudioSession()
+      invoke.resolve()
+    }
   }
 
   // MARK: - Helpers

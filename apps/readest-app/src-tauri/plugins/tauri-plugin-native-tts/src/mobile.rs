@@ -165,7 +165,7 @@ impl<R: Runtime> NativeTts<R> {
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 impl<R: Runtime> NativeTts<R> {
     pub fn personal_voice(&self, payload: serde_json::Value) -> crate::Result<serde_json::Value> {
         self.0
